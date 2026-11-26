@@ -25,8 +25,9 @@ public class Showroom:MonoBehaviour {
         var rt=panel.rect;
         var edge=RectTransformUtility.WorldToScreenPoint(null,panel.TransformPoint(new Vector3(rt.xMax,rt.yMax)));
         bool narrow=Screen.width<Screen.height;
-        float x=narrow?.5f:Mathf.Lerp(Mathf.Clamp01(edge.x/Screen.width),1,.49f);
-        float y=narrow?Mathf.Lerp(Mathf.Clamp01(edge.y/Screen.height),1,.48f):.49f;
+        bool bottom=panel.pivot==new Vector2(.5f,0);
+        float x=narrow || bottom?.5f:Mathf.Lerp(Mathf.Clamp01(edge.x/Screen.width),1,.49f);
+        float y=narrow || bottom?Mathf.Lerp(Mathf.Clamp01(edge.y/Screen.height),1,.48f):.49f;
         float tangent=Mathf.Tan(.5f*view.fieldOfView*Mathf.Deg2Rad);
         var ray=new Vector3((2*x-1)*view.aspect*tangent,(2*y-1)*tangent,1);
         var position=target+(eye-target)*(narrow?1.45f:1);

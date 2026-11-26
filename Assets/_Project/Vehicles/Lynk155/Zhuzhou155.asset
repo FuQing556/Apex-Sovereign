@@ -15,6 +15,7 @@ MonoBehaviour:
   displayName: "\u9886\u514B 03 FL TCR \xB7 155"
   body: {fileID: 7267139330448570612, guid: bf47a6a6dd409494baf7d75635732612, type: 3}
   frontWheelDrive: 1
+  gridDrivingProfile: 1
   factoryRaceNumber: 155
   factoryLiveryTitle: 株洲原厂
   factoryPaint: {fileID: 2100000, guid: bda2fdbbb91f3cc4d93f615c3af7292b, type: 2}
@@ -81,7 +82,7 @@ MonoBehaviour:
   lateralGrip: 1.28
   gripSlipAllowance: 7
   driftSlipAllowance: 14
-  slipSteerGain: 2.5
+  slipSteerGain: 0
   yawPreview: 0.22
   slidingGripFraction: 0.92
   roadSpeedAutomaticShifts: 1

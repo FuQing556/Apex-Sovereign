@@ -1,11 +1,13 @@
 using UnityEngine;
 
 namespace Apex {
+public enum GridDrivingProfile { GR86, Lynk155 }
 [CreateAssetMenu(menuName="Apex/Car configuration")]
 public class CarSpec : ScriptableObject {
     public string displayName = "AS / R01";
     public GameObject body;
     public bool frontWheelDrive;
+    public GridDrivingProfile gridDrivingProfile;
     public string factoryRaceNumber;
     public string factoryLiveryTitle;
     public Material factoryPaint;
@@ -29,6 +31,10 @@ public class CarSpec : ScriptableObject {
     [Header("Transmission")]
     [Tooltip("Let the automatic driver choose gears from chassis speed, even when the driven wheels are spinning.")]
     public bool roadSpeedAutomaticShifts;
+    [Tooltip("After first gear, allow a coupled crank to trigger an automatic upshift when both driven wheels are within this fraction above road speed. Zero uses the ground-speed schedule alone.")]
+    [Range(0,.5f)] public float upshiftWheelOverspeedTolerance;
+    [Tooltip("最高挡位限制。0 表示所有挡位都可用。")]
+    [Min(0)] public int restrictedGearCount;
     [Tooltip("Optional dyno or estimated power map. When assigned it replaces the baseline torque curve.")]
     public EnginePowerMap enginePowerMap;
     public AnimationCurve engineNm = new AnimationCurve(new Keyframe(1000,240),new Keyframe(2500,372),new Keyframe(4500,445),new Keyframe(6500,350));

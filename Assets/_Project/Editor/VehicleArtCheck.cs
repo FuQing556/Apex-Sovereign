@@ -27,7 +27,7 @@ namespace Apex.Editor {
                 ((Action)Delegate.CreateDelegate(typeof(Action),fx,"Start"))();
                 var input=new Input();car.Driver=input;
                 var rig=car.GetComponent<SuspensionVisualRig>();
-                var fxStep=(Action)Delegate.CreateDelegate(typeof(Action),fx,"FixedUpdate");
+                var fxStep=(Action)Delegate.CreateDelegate(typeof(Action),fx,"LateUpdate");
                 var drive=(Action)Delegate.CreateDelegate(typeof(Action),car,"FixedUpdate");
                 var wheels=(Action)Delegate.CreateDelegate(typeof(Action),car,"LateUpdate");
                 var links=(Action)Delegate.CreateDelegate(typeof(Action),rig,"LateUpdate");
@@ -40,11 +40,11 @@ namespace Apex.Editor {
                     drive();sim.Simulate(dt);wheels();links();fxStep();
                     int count=smoke.GetParticles(particles);
                     for(int i=0;i<car.wheels.Length;i++){
-                        if(!car.wheels[i].GetGroundHit(out var hit))continue;
+                        if(!car.TyreContact(i,out _,out var point,out _,out _))continue;
                         for(int j=0;j<count;j++){
                             var p=particles[j];
                             if(Mathf.Abs(p.remainingLifetime-p.startLifetime)<.0001f &&
-                                (p.position-hit.point).sqrMagnitude<.2f*.2f)emitted[i]++;
+                                (p.position-point).sqrMagnitude<.2f*.2f)emitted[i]++;
                         }
                     }
                     smoke.Simulate(dt,false,false,false);

@@ -65,6 +65,8 @@ MonoBehaviour:
   yawPreview: 0.22
   slidingGripFraction: 0.92
   roadSpeedAutomaticShifts: 1
+  upshiftWheelOverspeedTolerance: 0.10
+  restrictedGearCount: 4
   enginePowerMap: {fileID: 11400000, guid: ce831c5725d04464aba1ee262352c03a, type: 2}
   engineNm:
     serializedVersion: 2

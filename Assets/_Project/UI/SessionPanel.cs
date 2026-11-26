@@ -4,6 +4,8 @@ using UnityEngine.EventSystems;
 
 namespace Apex {
 public sealed class SessionPanel : MonoBehaviour {
+    [System.NonSerialized] public OnlineLobby hall;
+    public LobbySignIn signIn;
     public GameObject garage,hud,loading,results,startSignal,monitor,coach;
     public RectTransform garageCard;
     public WorkshopCatalog catalog;
@@ -17,6 +19,10 @@ public sealed class SessionPanel : MonoBehaviour {
     public Button openSettings,backFromSettings,toggleAdvanced;
     public Text advancedLabel,advancedKeys;
     public Button toggleRecovery;
+    public Button toggleGR86Gears;
+    public Text gr86GearLabel;
+    const string GR86GearsKey="Apex.GR86.FullGears";
+    public bool FullGR86Gears {get;private set;}
     public Text recoveryLabel;
     const string RecoveryKey="Apex.KeyboardRecovery";
     public bool KeyboardRecovery {get;private set;}
@@ -49,6 +55,7 @@ public sealed class SessionPanel : MonoBehaviour {
     public Button primary => results.activeSelf?retry:launch;
     public Button secondary => results.activeSelf?returnFromResults:garage.activeSelf?changeCar:leave;
     public void Connect(RaceSession session){
+        SetUpCoach();
         changeCar.gameObject.SetActive(session.entries.Length>1);
         gridMode=GarageButton("比赛模式",session.ToggleGrid,out modeChoice);
         gridRules=GarageButton("四车赛抽选规则",session.ToggleGridRules,out rulesChoice);
@@ -79,6 +86,11 @@ public sealed class SessionPanel : MonoBehaviour {
         returnFromResults.onClick.AddListener(session.Secondary);track.onClick.AddListener(session.NextTrack);
         replays.Connect(session,this);
         AdvancedControls=PlayerPrefs.GetInt(ControlsKey,0)!=0;
+        FullGR86Gears=PlayerPrefs.GetInt(GR86GearsKey,0)!=0;
+        toggleGR86Gears.onClick.AddListener(()=>{
+            FullGR86Gears=!FullGR86Gears;
+            PlayerPrefs.SetInt(GR86GearsKey,FullGR86Gears?1:0);PlayerPrefs.Save();UpdateControls();
+        });
         KeyboardRecovery=PlayerPrefs.GetInt(RecoveryKey,1)!=0;
         if(toggleRecovery)toggleRecovery.onClick.AddListener(()=>{
             KeyboardRecovery=!KeyboardRecovery;PlayerPrefs.SetInt(RecoveryKey,KeyboardRecovery?1:0);
@@ -111,7 +123,7 @@ public sealed class SessionPanel : MonoBehaviour {
     public void GridGarage(bool supportsSkin,bool grid,bool pure,GridLivery skin){
         liveryButton.gameObject.SetActive(supportsSkin);
         gridRules.gameObject.SetActive(grid);
-        liveryButton.interactable=!grid || pure;
+        liveryButton.interactable=supportsSkin;
         bool ghostRow=replays.open.gameObject.activeSelf;
         float y=ghostRow?-368:-324;
         void Place(Button b,float x,float width){
@@ -127,41 +139,82 @@ public sealed class SessionPanel : MonoBehaviour {
         }
         if(grid){
             y-=44;Place(gridRules,20,314);
-            rulesChoice.text=pure?"车辆规则 · 纯净":"车辆规则 · 全随机";
+            rulesChoice.text=pure?"车辆规则 · 纯净":"车辆规则 · 对手随机";
             garageKeys.text="本车装配　"+garageKeys.text;
-            carData.text=pure?"全场同车型 · 仅对手随机配件":"车型随机 · 玩家沿用抽中车型的装配";
+            carData.text=pure?"全场同车型 · 仅对手随机配件":"玩家用车库装配 · 对手车型与配件随机";
         }
         garageCard.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,(ghostRow?492:448)+(grid?44:0));
         modeChoice.text=grid?"模式 · 四车竞速":"模式 · 计时赛";
-        liveryChoice.text=grid && !pure?"车衣 · 随机":"车衣 · "+skin.title;
+        liveryChoice.text="车衣 · "+skin.title;
         if(grid)launchLabel.text="开始四车竞速";
+        if(hall)hall.Layout(gridMode,gridRules,liveryButton,ghostRow,grid);
     }
     public void GridHud(GridRace race,float elapsed){
         var e=race.Watching;bool spectator=race.Player.Finished;
-        mode.text=spectator?"观战　"+e.Name:"四车竞速 · "+e.car.spec.displayName;
+        mode.text=spectator?"观战　"+e.Name:race.entries.Length+" 车竞速 · "+e.car.spec.displayName;
         sessionTitle.text=float.IsInfinity(race.Deadline)?Clock(elapsed):$"收车　{Mathf.Max(0,race.Deadline-elapsed):F1} 秒";
-        sessionData.text=$"第 {System.Array.IndexOf(race.order,e)+1} / 4 名　　 第 {race.Lap(e)} / {race.course.laps} 圈";
+        sessionData.text=$"第 {System.Array.IndexOf(race.order,e)+1} / {race.order.Length} 名　　 第 {race.Lap(e)} / {race.course.laps} 圈";
         var o=race.order;
-        lapData.text=$"1　{o[0].Name}　　 2　{o[1].Name}\n3　{o[2].Name}　　 4　{o[3].Name}";
+        lapData.text=$"1　{o[0].Name}　　 2　{o[1].Name}"+(o.Length>2?$"\n3　{o[2].Name}":"")+(o.Length>3?$"　　 4　{o[3].Name}":"");
         mapKey.text=spectator?"箭头 自车　圆点 对手（观战中）":"描边箭头 自车　圆点 对手";
         if(spectator)driveKeys.text="冲线后观战";
     }
-    void ResultLayout(bool grid){
+    void ResultLayout(bool grid,bool online=false){
+        retry.GetComponentInChildren<Text>().text=online?"返回房间":"再跑一次";
+        returnFromResults.GetComponentInChildren<Text>().text=online?"离开房间":"返回车库";
         timeCaption.SetActive(!grid);bestCaption.SetActive(!grid);resultTime.gameObject.SetActive(!grid);
         resultBest.gameObject.SetActive(!grid);standings.gameObject.SetActive(grid);
     }
-    public void GridFinish(GridRace race){
-        Show(results);replays.Decided();ResultLayout(true);
-        resultTitle.text=$"四车竞速　你排第 {System.Array.IndexOf(race.order,race.Player)+1}";
+    public void GridFinish(GridRace race,bool online=false){
+        Show(results);replays.Decided();ResultLayout(true,online);
+        resultTitle.text=$"{race.order.Length} 车竞速　你排第 {System.Array.IndexOf(race.order,race.Player)+1}";
         var rows=new string[race.order.Length];
         for(int i=0;i<rows.Length;i++){
-            var e=race.order[i];string time=e.Finished?Clock(e.finish):$"未完赛 · 第{race.Lap(e)}圈";
+            var e=race.order[i];string time=e.retired?"退赛":e.Finished?Clock(e.finish):$"未完赛 · 第{race.Lap(e)}圈";
             rows[i]=$"{i+1}　{e.Name}　　 {time}";
         }
         standings.text=string.Join("\n",rows);Select(retry);
     }
     static void Select(Button button){
         if(EventSystem.current)EventSystem.current.SetSelectedGameObject(button.gameObject);
+    }
+    public int CoachMode {get;private set;}
+    Text coachSetting;
+    AudioSource coachAudio;
+    readonly System.Collections.Generic.Dictionary<string,AudioClip> phrases=new System.Collections.Generic.Dictionary<string,AudioClip>();
+    Coroutine speech;
+    float hideCoach;
+    void SetUpCoach(){
+        CoachMode=Mathf.Clamp(PlayerPrefs.GetInt("Apex.Coach",2),0,2);
+        var card=(RectTransform)backFromSettings.transform.parent;
+        card.sizeDelta+=new Vector2(0,52);
+        var button=Instantiate(toggleGR86Gears,card);
+        button.name="副驾路书";
+        ((RectTransform)button.transform).anchoredPosition+=Vector2.down*52;
+        coachSetting=button.GetComponentInChildren<Text>();
+        button.onClick=new Button.ButtonClickedEvent();
+        button.onClick.AddListener(()=>{CoachMode=(CoachMode+1)%3;PlayerPrefs.SetInt("Apex.Coach",CoachMode);PlayerPrefs.Save();CoachLabel();});
+        CoachLabel();
+        coachAudio=gameObject.AddComponent<AudioSource>();coachAudio.playOnAwake=false;coachAudio.spatialBlend=0;
+        foreach(var clip in Resources.LoadAll<AudioClip>("Pacenotes"))phrases[clip.name]=clip;
+    }
+    void CoachLabel()=>coachSetting.text="副驾路书　"+(CoachMode==2?"语音＋字幕":CoachMode==1?"仅字幕":"关闭");
+    public void QuietCoach(){
+        if(speech!=null){StopCoroutine(speech);speech=null;}
+        if(coachAudio)coachAudio.Stop();
+        coach.SetActive(false);
+    }
+    public void ReportTurn(RouteNotes.Call call){
+        QuietCoach();advice.text=call.text;coach.SetActive(true);hideCoach=Time.unscaledTime+3.4f;
+        if(CoachMode==2)speech=StartCoroutine(Say(call.clips));
+    }
+    System.Collections.IEnumerator Say(string[] words){
+        foreach(var word in words){
+            if(!phrases.TryGetValue(word,out var clip))continue;
+            coachAudio.clip=clip;coachAudio.Play();
+            yield return new WaitForSecondsRealtime(clip.length);
+        }
+        speech=null;
     }
     void RefreshBlur()=>blurLabel.text="广角、动态模糊与气流　"+(SpeedEffectsEnabled?"开启":"关闭");
     public void ShowPart(CarSpec spec,bool axle,WorkshopCatalog.Part part,WorkshopCatalog.Part fitted,int index,int total){
@@ -184,11 +237,13 @@ public sealed class SessionPanel : MonoBehaviour {
         mapOrientation.text=follow?"车头向上":"北向上";
     }
     void UpdateControls(){
+        gr86GearLabel.text=FullGR86Gears?"玩家 GR86　全部六挡":"玩家 GR86　最高四挡";
         if(recoveryLabel)recoveryLabel.text=KeyboardRecovery?"键盘纠偏辅助　已开启":"键盘纠偏辅助　已关闭";
         advancedLabel.text=AdvancedControls?"高级驾驶操作　已开启":"高级驾驶操作　已关闭";
         advancedKeys.text=(AdvancedControls?"竞赛车：Q / E 降升挡，左 Ctrl 离合，X 恢复自动。":"自动换挡、自动离合。驾驶只需 WASD 和空格。")+"\n退格复位　F7 遥测　F8 标记";
     }
     void Update(){
+        if(coach.activeSelf && Time.unscaledTime>=hideCoach)coach.SetActive(false);
         if(Screen.width!=lastScreen.x || Screen.height!=lastScreen.y || Screen.safeArea!=lastSafe)FitScreen();
     }
     void FitScreen(){
@@ -207,8 +262,10 @@ public sealed class SessionPanel : MonoBehaviour {
         ((RectTransform)coach.transform).anchoredPosition=new Vector2(0,narrow?272:28);
         var neighbour=narrow?sessionTitle.rectTransform.parent:speed.rectTransform.parent;
         tyreTemperatures.Dock((RectTransform)neighbour,narrow);
+        if(hall)hall.Scale();
     }
     void Show(GameObject screen){
+        QuietCoach();
         replays.Hide();
         if(workshop)workshop.SetActive(screen==workshop);
         settings.SetActive(screen==settings);garage.SetActive(screen==garage);hud.SetActive(screen==hud);loading.SetActive(screen==loading);results.SetActive(screen==results);

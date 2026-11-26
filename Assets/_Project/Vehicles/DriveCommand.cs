@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 namespace Apex {
-public struct DriveCommand {
+[System.Serializable] public struct DriveCommand {
     public float steer, throttle, brake, hand, clutch;
     public bool reverse, digitalSteering, keyboardRecovery;
     public int gearChange;

@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -83,6 +84,93 @@ public static class SessionPanelBuilder {
         colors.selectedColor=new Color(.89f,.96f,.98f);b.colors=colors;
         label=Type(Group("文字",r),value,main?21:17,main?ink:white,TextAnchor.MiddleCenter,main);return b;
     }
+    [MenuItem("Apex/Setup/Install lobby sign-in")]
+    public static void InstallLobbySignIn(){
+        var root=PrefabUtility.LoadPrefabContents(Path);
+        try{
+            var p=root.GetComponent<SessionPanel>();
+            font=p.garageKeys.font;
+            if(!p.signIn || !p.signIn.account){
+                var previous=p.signIn;AddSignIn(p);
+                if(previous)UnityEngine.Object.DestroyImmediate(previous.gameObject);
+            }
+            var heading=p.garage.transform.Find("车库标题/标题");
+            if(heading)heading.GetComponent<Text>().text="车队大厅";
+            PrefabUtility.SaveAsPrefabAsset(root,Path);
+        }finally{PrefabUtility.UnloadPrefabContents(root);}
+    }
+    static TMP_FontAsset LoginFont(){
+        const string path="Assets/_Project/UI/Fonts/NotoSansSC SDF.asset";
+        var asset=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+        if(asset)return asset;
+        asset=TMP_FontAsset.CreateFontAsset(font,72,8,UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA,1024,1024);
+        asset.name="NotoSansSC SDF";asset.atlasTexture.name="NotoSansSC Atlas";asset.material.name="NotoSansSC SDF";
+        AssetDatabase.CreateAsset(asset,path);
+        AssetDatabase.AddObjectToAsset(asset.atlasTexture,asset);AssetDatabase.AddObjectToAsset(asset.material,asset);
+        TMP_Settings.defaultFontAsset=asset;EditorUtility.SetDirty(TMP_Settings.instance);
+        AssetDatabase.SaveAssets();return asset;
+    }
+    static void AddSignIn(SessionPanel p){
+        var page=Group("车手登录",p.garage.transform);
+        Paint(page,new Color32(16,26,35,255)).raycastTarget=true;
+        var login=page.gameObject.AddComponent<LobbySignIn>();p.signIn=login;
+        var sheet=Card("登录与赛车展示",page,C,0,0,1000,460);login.sheet=sheet;
+        sheet.GetComponent<Image>().color=new Color32(28,44,53,255);
+        Rule(sheet,0,0,394,3,amber);
+        var face=LoginFont();
+        TextMeshProUGUI TextAt(RectTransform r,string value,int size,Color color,bool bold=false,bool center=false){
+            var text=r.gameObject.AddComponent<TextMeshProUGUI>();text.font=face;text.fontSize=size;
+            text.fontStyle=bold?FontStyles.Bold:FontStyles.Normal;text.color=color;
+            text.alignment=center?TextAlignmentOptions.Center:TextAlignmentOptions.MidlineLeft;
+            text.textWrappingMode=TextWrappingModes.NoWrap;text.richText=false;text.raycastTarget=false;
+            text.text=value;return text;
+        }
+        TMP_InputField Field(string title,string hint,int y,bool secret){
+            var rect=Box(title,sheet,TL,32,-y,330,44);
+            var bg=Paint(rect,Color.white);bg.raycastTarget=true;
+            var field=rect.gameObject.AddComponent<TMP_InputField>();field.targetGraphic=bg;
+            var area=LobbyInputStyle.Frame(field,secret?74:12);field.textViewport=area;
+            field.placeholder=TextAt(Group("提示",area),hint,18,new Color32(170,191,199,255));
+            field.textComponent=TextAt(Group("文字",area),"",18,white);
+            field.textComponent.alignment=TextAlignmentOptions.Left;
+            ((TMP_Text)field.placeholder).alignment=TextAlignmentOptions.Left;
+            field.contentType=secret?TMP_InputField.ContentType.Password:TMP_InputField.ContentType.Standard;
+            field.characterLimit=secret?128:24;field.asteriskChar='•';
+            field.onFocusSelectAll=true;field.caretWidth=2;field.customCaretColor=true;
+            field.caretColor=new Color32(201,246,230,255);field.selectionColor=new Color(.20f,.65f,.55f,.55f);
+            return field;
+        }
+        Button LoginButton(string name,int x,int y,int w,int h,string caption,bool main,out TMP_Text label){
+            var rect=Box(name,sheet,TL,x,-y,w,h);var bg=Paint(rect,main?amber:inset);bg.raycastTarget=true;
+            var btn=rect.gameObject.AddComponent<Button>();btn.targetGraphic=bg;
+            label=TextAt(Group("文字",rect),caption,main?21:17,main?ink:white,main,true);return btn;
+        }
+        TextAt(Box("游戏名称",sheet,TL,32,-23,330,31),"APEX SOVEREIGN",17,mint,true);
+        TextAt(Box("标题",sheet,TL,32,-48,330,51),"车手登录",36,white,true);
+        login.status=TextAt(Box("连接状态",sheet,TL,32,-99,330,32),"",16,dim);
+        TextAt(Box("账号标签",sheet,TL,32,-134,330,23),"账号",16,white,true);
+        TextAt(Box("密码标签",sheet,TL,32,-211,330,23),"密码",16,white,true);
+        login.account=Field("账号","输入账号",159,false);login.password=Field("密码（8–128 字符）","8–128 个字符",236,true);
+        login.visibility=LoginButton("密码可见性",298,242,58,32,"显示",false,out login.visibilityLabel);
+        login.visibilityLabel.fontSize=15;
+        login.login=LoginButton("登录",32,302,208,48,"登录",true,out _);
+        login.register=LoginButton("注册账号",252,302,110,48,"注册账号",false,out _);
+        login.offline=LoginButton("单机游玩",32,381,330,43,"单机游玩",false,out _);
+        var photo=Box("赛车展示",sheet,TL,394,0,606,460);login.photo=photo;
+        var cover=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/UI/Garage31.jpg");
+        Illustration(Box("车库实景",photo,TL,0,0,606,424),cover);
+        var footer=Box("车型",photo,BL,0,0,606,36);Paint(footer,ink);
+        TextAt(Box("车名",footer,TL,18,0,565,36),"柴田 31 号  /  GR86",17,white);
+        AddLoginCamera(login);page.SetAsLastSibling();
+    }
+    static void AddLoginCamera(LobbySignIn login){
+        if(login.backdrop)return;
+        var obj=new GameObject("登录背景相机");obj.transform.SetParent(login.transform,false);
+        var camera=obj.AddComponent<Camera>();camera.clearFlags=CameraClearFlags.SolidColor;
+        camera.backgroundColor=new Color32(16,26,35,255);camera.cullingMask=0;camera.depth=-100;
+        camera.allowHDR=false;camera.allowMSAA=false;camera.useOcclusionCulling=false;
+        login.backdrop=camera;
+    }
     static void Garage(SessionPanel p,RectTransform screen){
         var brand=Card("车库标题",screen,TL,32,-28,253,72);
         Rule(brand,0,0,6,72,amber);
@@ -135,6 +223,13 @@ public static class SessionPanelBuilder {
         var card=(RectTransform)p.backFromSettings.transform.parent;
         card.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,334);
         p.cycleVolume=Button(card,"音效音量",TL,20,-200,314,44,"音效音量　75%",false,out p.volumeLabel);
+    }
+    public static void AddGR86GearSetting(SessionPanel p){
+        if(p.toggleGR86Gears)return;
+        font=p.garageKeys.font;
+        var card=(RectTransform)p.backFromSettings.transform.parent;
+        card.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,540);
+        p.toggleGR86Gears=Button(card,"GR86挡位",TL,20,-413,314,44,"玩家 GR86　最高四挡",false,out p.gr86GearLabel);
     }
     public static void AddMapViewSetting(SessionPanel p){
         if(p.toggleMapView)return;
@@ -223,7 +318,7 @@ public static class SessionPanelBuilder {
         font=p.garageKeys.font;
         p.catalog=AssetDatabase.LoadAssetAtPath<WorkshopCatalog>("Assets/_Project/Lobby/Parts/Workshop.asset");
         var title=p.garage.transform.Find("车库标题/标题");
-        if(title)title.GetComponent<Text>().text="车队车库";
+        if(title)title.GetComponent<Text>().text="车队大厅";
         p.garageKeys.fontSize=15;
         p.openSettings.GetComponent<RectTransform>().sizeDelta=new Vector2(124,35);
         p.openSettings.GetComponent<RectTransform>().anchoredPosition=new Vector2(210,-282);
@@ -310,11 +405,12 @@ public static class SessionPanelBuilder {
             var p=r.gameObject.AddComponent<SessionPanel>();
             p.garage=Group("车库",r).gameObject;Garage(p,(RectTransform)p.garage.transform);AddDrivingSettings(p);AddWorkshop(p);AddRecoverySetting(p);
             p.hud=Group("驾驶",r).gameObject;Driving(p,(RectTransform)p.hud.transform);
-            AddMapViewSetting(p);
+            AddMapViewSetting(p);AddGR86GearSetting(p);
             p.results=Group("完赛",r).gameObject;Results(p,(RectTransform)p.results.transform);AddReplayControls(p);
             var load=Group("载入",r);p.loading=load.gameObject;Paint(load,ink);
             Type(Box("状态",load,C,0,0,340,80),"正在载入场地…",28,white,TextAnchor.MiddleCenter);
             p.hud.SetActive(false);p.results.SetActive(false);p.loading.SetActive(false);p.monitor.SetActive(false);p.coach.SetActive(false);p.startSignal.SetActive(false);
+            AddSignIn(p);
             PrefabUtility.SaveAsPrefabAsset(r.gameObject,Path);
         }finally{UnityEngine.Object.DestroyImmediate(r.gameObject);}
     }

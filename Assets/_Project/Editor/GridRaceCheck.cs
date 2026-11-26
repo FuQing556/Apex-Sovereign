@@ -61,6 +61,10 @@ public sealed class GridRaceCheck {
         foreach(var e in race.entries){
             if(session.PureGrid && e.car.spec!=race.Player.car.spec)
                 throw new InvalidOperationException("Pure grid contains mixed models.");
+            bool limit=e.car.spec.restrictedGearCount>0 && e.role!=GridRole.Hunter &&
+                (e.role!=GridRole.Player || !session.panel.FullGR86Gears);
+            int gears=limit?Mathf.Min(e.car.spec.restrictedGearCount,e.car.spec.gears.Length):e.car.spec.gears.Length;
+            if(e.car.ForwardGearCount!=gears)throw new InvalidOperationException(e.Name+" has the wrong gear range.");
             if(!session.panel.catalog.differentials.Contains(e.car.Differential) || !session.panel.catalog.wheels.Contains(e.car.RearWheels))
                 throw new InvalidOperationException("Grid car has an invalid parts draw.");
             if(e.role==GridRole.Player && (e.car.Differential!=session.panel.catalog.InstalledPart(e.car.spec,true) ||

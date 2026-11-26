@@ -70,48 +70,46 @@ namespace Apex {
         public void Track(RaceCar car){
             cars.Add(new CarTrails{car=car,wheels=new Contact[car.wheels.Length],reset=car.ResetGeneration});
         }
-        void FixedUpdate(){
+        void SampleCars(){
             for(int c=cars.Count-1;c>=0;c--){
                 var traces=cars[c];var car=traces.car;
                 if(!car){cars.RemoveAt(c);continue;}
-                if(traces.reset!=car.ResetGeneration || !car.isActiveAndEnabled){
+                if(traces.reset!=car.ResetGeneration || !car.gameObject.activeInHierarchy){
                     System.Array.Clear(traces.wheels,0,traces.wheels.Length);
                     traces.reset=car.ResetGeneration;
-                    if(!car.isActiveAndEnabled)continue;
+                    if(!car.gameObject.activeInHierarchy)continue;
                 }
                 for(int i=0;i<traces.wheels.Length;i++)Sample(car,i,ref traces.wheels[i]);
             }
         }
 
         void Sample(RaceCar car,int i,ref Contact last){
-            var wheel=car.wheels[i];
-            if(!wheel.GetGroundHit(out var hit) || hit.force<=0 || hit.normal.y<.3f || hit.collider.attachedRigidbody){
+            if(!car.TyreContact(i,out var contact,out var point,out var normal,out var forward)){
                 last=default;return;
             }
-            var cover=car.WheelCover(i);
-            var point=hit.point+hit.normal*surfaceLift;
-            var velocity=car.Chassis.GetPointVelocity(hit.point);
-            float slip=RaceCar.ContactSlipSpeed(wheel,hit,velocity);
-            float strength=Mathf.InverseLerp(slipRange.x,slipRange.y,slip);
+            var cover=contact.cover;
+            point+=normal*surfaceLift;
+            var sideways=Vector3.Cross(normal,forward);
+            float strength=Mathf.InverseLerp(slipRange.x,slipRange.y,contact.slip);
             bool grass=cover==RoadCover.Grass;
             var tint=grass?grassTint:rubberTint;
             var opacity=grass?grassOpacity:pavementOpacity;
             float axleShare=i<2?car.spec.frontWeight:1-car.spec.frontWeight;
             float staticLoad=.5f*car.Chassis.mass*Physics.gravity.magnitude*axleShare;
-            tint.a=Mathf.Clamp01(Mathf.Lerp(opacity.x,opacity.y,strength)*Mathf.Sqrt(hit.force/Mathf.Max(1,staticLoad)));
+            tint.a=Mathf.Clamp01(Mathf.Lerp(opacity.x,opacity.y,strength)*Mathf.Sqrt(contact.load/Mathf.Max(1,staticLoad)));
             var delta=point-last.point;
             float length=delta.magnitude;
             if(!last.valid || last.cover!=cover || length>breakDistance){
-                last=new Contact{valid=true,point=point,normal=hit.normal,cover=cover,color=tint};return;
+                last=new Contact{valid=true,point=point,normal=normal,cover=cover,color=tint};return;
             }
             if(length<Mathf.Max(.02f,Mathf.Lerp(spacingRollToSlide.x,spacingRollToSlide.y,strength)))return;
-            var across=Vector3.Cross(hit.normal,delta).normalized;
+            var across=Vector3.Cross(normal,delta).normalized;
             if(across.sqrMagnitude<.5f){last=default;return;}
             // Preserve left/right edge ordering when the car changes travel direction.
-            if(Vector3.Dot(across,last.hasEdge?last.halfSpan:hit.sidewaysDir)<0)across=-across;
+            if(Vector3.Dot(across,last.hasEdge?last.halfSpan:sideways)<0)across=-across;
             float width=i<2?car.spec.visualTyreWidths.x:car.spec.visualTyreWidths.y;
-            float lateral=Vector3.Dot(across,hit.sidewaysDir);
-            float longitudinal=patchLengthToWidth*Vector3.Dot(across,hit.forwardDir);
+            float lateral=Vector3.Dot(across,sideways);
+            float longitudinal=patchLengthToWidth*Vector3.Dot(across,forward);
             var span=across*(.5f*width*Mathf.Sqrt(lateral*lateral+longitudinal*longitudinal));
             var previousSpan=last.hasEdge?last.halfSpan:Vector3.ProjectOnPlane(span,last.normal);
             int first=cursor*4;float end=last.distance+length;
@@ -122,10 +120,11 @@ namespace Apex {
             if(count==0)bounds=new Bounds(point,Vector3.zero);
             for(int v=first;v<first+4;v++)bounds.Encapsulate(vertices[v].point);
             cursor=(cursor+1)%capacity;count=Mathf.Min(capacity,count+1);pending=Mathf.Min(capacity,pending+1);
-            last.point=point;last.normal=hit.normal;last.color=tint;last.halfSpan=span;last.hasEdge=true;last.distance=end;
+            last.point=point;last.normal=normal;last.color=tint;last.halfSpan=span;last.hasEdge=true;last.distance=end;
         }
 
         void LateUpdate(){
+            SampleCars();
             if(pending==0)return;
             int first=(cursor-pending+capacity)%capacity;
             int head=Mathf.Min(pending,capacity-first);

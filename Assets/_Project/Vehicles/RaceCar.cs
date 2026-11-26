@@ -15,13 +15,25 @@ public class RaceCar : MonoBehaviour {
     public Transform[] tires;
     public Transform[] carriers;
     public IDriver Driver {get;set;}
+    public event System.Action<DriveCommand> DrivingStep;
     public bool EnabledDrive {get;set;}
     public Rigidbody Chassis {get;private set;}
-    public float Speed=>Chassis.linearVelocity.magnitude;
+    NetCarFrame replicaFrame;
+    readonly WheelPresentation[] renderedWheels=new WheelPresentation[4];
+    readonly Quaternion[] renderedRotations=new Quaternion[4];
+    public bool Replica {get;private set;}
+    public Vector3 VisualVelocity=>Replica?(replicaFrame?.velocity??Vector3.zero):Chassis.linearVelocity;
+    public WheelPresentation[] WheelSamples=>renderedWheels;
+    public Quaternion[] WheelRotations=>renderedRotations;
+    int wheelFrame=-1;
+    public float Speed=>replicaFrame!=null?replicaFrame.speed:Chassis.linearVelocity.magnitude;
     public int Gear {get;private set;}
+    public bool UseRestrictedGears {get;set;}
+    public int ForwardGearCount=>UseRestrictedGears && spec.restrictedGearCount>0
+        ? Mathf.Min(spec.restrictedGearCount,spec.gears.Length):spec.gears.Length;
     int DrivenLeft=>spec.frontWheelDrive?0:2;
     float AxleRpm=>(wheels[DrivenLeft].rpm+wheels[DrivenLeft+1].rpm)*.5f;
-    public float EngineRpm=>spec.competition?driveline.EngineRpm:
+    public float EngineRpm=>replicaFrame!=null?replicaFrame.rpm:spec.competition?driveline.EngineRpm:
         Mathf.Max(spec.idle,Mathf.Abs(AxleRpm)*spec.finalDrive*spec.gears[Gear]);
     public static float ContactSlipSpeed(WheelCollider wheel,WheelHit hit,Vector3 velocity){
         float spin=wheel.rpm*(2*Mathf.PI/60)*wheel.radius;
@@ -78,13 +90,57 @@ public class RaceCar : MonoBehaviour {
         impact=true;
         if(hit.rigidbody && hit.rigidbody.TryGetComponent<RaceCar>(out var other))ObserveCarContact(hit,other);
     }
-    public float ForwardSpeed=>Vector3.Dot(Chassis.linearVelocity,transform.forward);
+    public float ForwardSpeed=>replicaFrame!=null?replicaFrame.forward:Vector3.Dot(Chassis.linearVelocity,transform.forward);
+    public void MakeReplica(){
+        Replica=true;
+        enabled=false;Chassis.collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;Chassis.isKinematic=true;
+        foreach(var wheel in wheels)wheel.enabled=false;
+        replicaPosition=Chassis.position;replicaRotation=Chassis.rotation;
+    }
+    Vector3 replicaPosition;
+    Quaternion replicaRotation;
+    bool snapReplica;
+    public void MoveReplica(){
+        if(!Replica)return;
+        if(snapReplica){Chassis.position=replicaPosition;Chassis.rotation=replicaRotation;snapReplica=false;}
+        else{Chassis.MovePosition(replicaPosition);Chassis.MoveRotation(replicaRotation);}
+    }
+    public void ShowReplica(NetCarFrame previous,NetCarFrame f,float blend,float ahead){
+        if(previous.resetGeneration!=f.resetGeneration || (f.position-previous.position).sqrMagnitude>400){
+            if(blend<1)f=previous;else previous=f;
+        }
+        replicaFrame=blend<.5f?previous:f;
+        Gear=replicaFrame.gear;Reversing=replicaFrame.reverse;ManualGears=replicaFrame.manual;SignedDriftAngle=replicaFrame.beta;
+        snapReplica|=ResetGeneration!=replicaFrame.resetGeneration;
+        ResetGeneration=replicaFrame.resetGeneration;
+        var rot=Quaternion.Slerp(previous.rotation,f.rotation,blend);
+        if(ahead>0 && f.angular.sqrMagnitude>.0001f)rot=Quaternion.AngleAxis(f.angular.magnitude*ahead*Mathf.Rad2Deg,f.angular)*rot;
+        replicaPosition=Vector3.Lerp(previous.position,f.position,blend)+f.velocity*ahead;replicaRotation=rot;
+        snapReplica|=(replicaPosition-Chassis.position).sqrMagnitude>100;
+        GroundedCount=0;
+        for(int i=0;i<4;i++){
+            var spin=Quaternion.Slerp(previous.tyres[i],f.tyres[i],blend);
+            if(f.wheels?.Length!=4 || previous.wheels?.Length!=4){
+                tires[i].rotation=rot*spin;continue;
+            }
+            var a=previous.wheels[i];var b=f.wheels[i];var sample=blend<.5f?a:b;
+            sample.hub=Vector3.Lerp(a.hub,b.hub,blend);sample.steer=Mathf.Lerp(a.steer,b.steer,blend);
+            if(a.load>0 && b.load>0){
+                sample.depth=Mathf.Lerp(a.depth,b.depth,blend);sample.normal=Vector3.Lerp(a.normal,b.normal,blend).normalized;
+                sample.slip=Mathf.Lerp(a.slip,b.slip,blend);sample.load=Mathf.Lerp(a.load,b.load,blend);
+            }
+            renderedWheels[i]=sample;renderedRotations[i]=spin;
+            if(sample.load>0)GroundedCount++;
+            PlaceWheel(i);
+        }
+    }
     public bool Reversing {get;private set;}
     public int GroundedCount {get;private set;}
     readonly Collider[] groundColliders=new Collider[4];
     readonly TyreSurface[] surfaces=new TyreSurface[4];
     readonly RoadCover[] contactCover=new RoadCover[4];
-    public RoadCover WheelCover(int i)=>!groundColliders[i]?RoadCover.Air:contactCover[i];
+    public RoadCover WheelCover(int i)=>Replica?(renderedWheels[i].load>0?renderedWheels[i].cover:RoadCover.Air):
+        !groundColliders[i]?RoadCover.Air:contactCover[i];
     public Vector2 WheelGrip(int i)=>!groundColliders[i]?Vector2.zero:surfaces[i]?surfaces[i].GripFor(contactCover[i]):Vector2.one;
     public DriveCommand AppliedCommand {get;private set;}
     public DriverInputFrame AppliedInput {get;private set;}
@@ -184,11 +240,24 @@ public class RaceCar : MonoBehaviour {
         float maxStep=setup.keyboardMaxDegreesPerSecond*dt;
         steering=Mathf.MoveTowards(angle,target*lockDegrees,Mathf.Min(normalStep+unwindStep,maxStep))/lockDegrees;
     }
-    void FixedUpdate()=>StepDrive(Time.fixedDeltaTime);
+    void FixedUpdate(){wheelFrame=-1;StepDrive(Time.fixedDeltaTime);}
+    bool ShouldUpshift(float shiftRpm,float referenceWheelRpm,float axleRpm,DriveCommand command){
+        if(shiftRpm>spec.upshift)return true;
+        // Keep the original launch and drift schedule. On a hooked-up straight, small tyre slip
+        // can leave the ground-speed estimate below the shift point after the crank has passed it.
+        if(ForwardGearCount<spec.gears.Length || !spec.roadSpeedAutomaticShifts || spec.upshiftWheelOverspeedTolerance<=0 || Gear==0 || !spec.competition ||
+            command.throttle<=0 || command.brake>0 || command.hand>0 || command.clutch>0 || driveline.Engagement<.95f ||
+            DriftAngle>spec.gripSlipAllowance || driveline.EngineRpm<spec.upshift)return false;
+        var left=wheels[DrivenLeft];var right=wheels[DrivenLeft+1];
+        float wheelLimit=referenceWheelRpm*(1+spec.upshiftWheelOverspeedTolerance);
+        return left.isGrounded && right.isGrounded && Mathf.Max(left.rpm,right.rpm)<=wheelLimit &&
+            axleRpm*spec.finalDrive*spec.gears[Gear]>=spec.upshift;
+    }
     void StepDrive(float dt){
         var c=EnabledDrive && Driver!=null?Driver.Read():new DriveCommand{brake=1};
         AppliedInput=Driver is LocalDriver local?local.Input:default;
         AppliedCommand=c;
+        if(EnabledDrive)DrivingStep?.Invoke(c);
         var setup=spec.competition;
         int left=DrivenLeft;
         float axleRpm=AxleRpm;
@@ -201,12 +270,13 @@ public class RaceCar : MonoBehaviour {
         int oldGear=Gear;
         if(setup && c.resumeAutomatic)ManualGears=false;
         bool requestShift=setup && !c.resumeAutomatic && !c.reverse && c.gearChange!=0 && EnabledDrive;
-        int requestedGear=requestShift?Mathf.Clamp(Gear+Mathf.Clamp(c.gearChange,-1,1),0,spec.gears.Length-1):Gear;
+        int topGear=ForwardGearCount-1;
+        int requestedGear=requestShift?Mathf.Clamp(Gear+Mathf.Clamp(c.gearChange,-1,1),0,topGear):Gear;
         if(setup && c.reverse)Gear=0;
         else if(requestedGear!=Gear){
             Gear=requestedGear;ManualGears=true;
         }else if(!ManualGears){
-            if(shiftRpm>spec.upshift && Gear<spec.gears.Length-1)Gear++;
+            if(Gear<topGear && ShouldUpshift(shiftRpm,shiftWheelRpm,axleRpm,c))Gear++;
             else if(shiftRpm<spec.downshift && Gear>0)Gear--;
         }
         bool reverse=c.reverse;
@@ -336,17 +406,50 @@ public class RaceCar : MonoBehaviour {
                 +(i>=2?hand*spec.handbrakeNm:0)+(driven?coastBrake:0);
         }
     }
-    void LateUpdate(){
+    public void SampleWheelPresentation(){
+        if(Replica || wheelFrame==Time.frameCount)return;
+        wheelFrame=Time.frameCount;
+        var inverse=Quaternion.Inverse(transform.rotation);
         for(int i=0;i<4;i++){
-            wheels[i].GetWorldPose(out var pos,out var rot);
-            WheelHit hit=default;
-            bool contact=contactVisuals!=null && wheels[i].GetGroundHit(out hit);
-            if(contact)pos-=hit.normal*competitionChassis.Deflection(i,hit.force);
-            tires[i].SetPositionAndRotation(pos,rot);
-            if(carriers!=null && i<carriers.Length && carriers[i])
-                carriers[i].SetPositionAndRotation(pos,wheels[i].transform.rotation*Quaternion.Euler(0,wheels[i].steerAngle,0));
-            if(contactVisuals!=null)contactVisuals[i].Apply(contact,hit.point,hit.normal);
+            var wheel=wheels[i];wheel.GetWorldPose(out var pos,out var rot);
+            // Suspension travels along the wheel mount. Keep the visual hub on the rendered chassis
+            // even when the physics pose is one fixed step ahead of the interpolated body.
+            var axis=wheel.transform.up;
+            var mount=wheel.transform.TransformPoint(wheel.center);
+            pos=mount+axis*Mathf.Clamp(Vector3.Dot(pos-mount,axis),-wheel.suspensionDistance,0);
+            var sample=new WheelPresentation{steer=wheel.steerAngle,cover=RoadCover.Air};
+            if(wheel.GetGroundHit(out var hit) && hit.force>0 && hit.normal.y>.3f && !hit.collider.attachedRigidbody){
+                var normal=hit.normal;
+                float depth=Vector3.Dot(pos-hit.point,normal);
+                if(competitionChassis!=null){
+                    float deflection=competitionChassis.Deflection(i,hit.force);
+                    pos-=normal*deflection;depth-=deflection;
+                }
+                sample.depth=depth;sample.normal=inverse*normal;
+                sample.cover=WheelCover(i);sample.load=hit.force;
+                sample.slip=ContactSlipSpeed(wheel,hit,Chassis.GetPointVelocity(hit.point));
+            }
+            sample.hub=transform.InverseTransformPoint(pos);
+            renderedWheels[i]=sample;renderedRotations[i]=inverse*rot;
         }
+    }
+    void PlaceWheel(int i){
+        var sample=renderedWheels[i];var pos=transform.TransformPoint(sample.hub);
+        var normal=transform.rotation*sample.normal;
+        tires[i].SetPositionAndRotation(pos,transform.rotation*renderedRotations[i]);
+        if(carriers!=null && i<carriers.Length && carriers[i])
+            carriers[i].SetPositionAndRotation(pos,wheels[i].transform.rotation*Quaternion.Euler(0,sample.steer,0));
+        if(contactVisuals!=null)contactVisuals[i].Apply(sample.load>0,pos-normal*sample.depth,normal);
+    }
+    public bool TyreContact(int i,out WheelPresentation sample,out Vector3 point,out Vector3 normal,out Vector3 forward){
+        sample=renderedWheels[i];normal=transform.rotation*sample.normal;
+        point=transform.TransformPoint(sample.hub)-normal*sample.depth;
+        forward=Vector3.ProjectOnPlane(wheels[i].transform.rotation*Quaternion.Euler(0,sample.steer,0)*Vector3.forward,normal).normalized;
+        return sample.load>0;
+    }
+    void LateUpdate(){
+        SampleWheelPresentation();
+        for(int i=0;i<4;i++)PlaceWheel(i);
     }
     void OnDestroy(){if(contactVisuals!=null)foreach(var visual in contactVisuals)visual?.Dispose();}
 }

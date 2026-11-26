@@ -144,7 +144,7 @@ public sealed class RaceMap : MaskableGraphic {
         Diamond(v,Project(checkpoint),5,target);
         if(Ghost)Opponent(v,Ghost.transform,Ghost.Recording.tint);
         if(Field!=null){
-            foreach(var e in Field.entries)if(e!=Field.Player && !e.Finished)
+            foreach(var e in Field.entries)if(e!=Field.Player && !e.Finished && !e.retired)
                 Opponent(v,e.car.transform,e.livery.paint);
         }
         var point=Project(XZ(car.transform.position));

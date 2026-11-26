@@ -9,7 +9,7 @@ public sealed class GridRaceSettings {
     public Vector2 cameraImpactRange=new Vector2(.65f,5);
     public float cameraImpactTravel=.23f,cameraImpactDecay=.16f;
     [Header("走线 · 米、秒、米每二次方秒")]
-    public float lineWidth=3.5f, lateralAcceleration=9.3f, brakingAcceleration=7.4f, topSpeed=42;
+    public float lineWidth=3.5f, lateralAcceleration=9.3f, brakingAcceleration=7.4f;
     public float lookBase=6.5f, lookSeconds=.50f, trafficClearance=3.1f;
     [Header("漂移 · 提前量、目标角、单次最大手刹时间")]
     public float driftLead=26, driftAngle=23, handSeconds=.62f, driftMinSpeed=15, driftCurvature=.022f;
@@ -18,7 +18,7 @@ public sealed class GridRaceSettings {
     public GridLivery[] liveries=GridLivery.Collection();
 }
 
-// One measured centreline and speed envelope shared by the entire field.
+// All drivers use the same sampled geometry to plan their approach to each corner.
 public sealed class GridRoute {
     readonly Vector3[] centre,line;
     readonly float[] curvature,speed,gateStation;
@@ -33,7 +33,7 @@ public sealed class GridRoute {
         }
         for(int i=0;i<n;i++)arc[i+1]=arc[i]+Vector3.Distance(raw[i],raw[(i+1)%n]);
         length=arc[n];int count=Mathf.RoundToInt(length/2);step=length/count;
-        centre=new Vector3[count];line=new Vector3[count];speed=new float[count];curvature=new float[count];
+        centre=new Vector3[count];line=new Vector3[count];curvature=new float[count];
         gateStation=new float[course.gates.Length];
         // Both track builders place timing gates on centreline samples. Their spacing varies.
         for(int g=0;g<gateStation.Length;g++){
@@ -60,22 +60,31 @@ public sealed class GridRoute {
             var a=line[i]-line[Wrap(i-3)];var b=line[Wrap(i+3)]-line[i];a.y=b.y=0;
             curvature[i]=2*Vector3.Cross(a,b).y/Mathf.Max(.001f,a.magnitude*b.magnitude*(a+b).magnitude);
             peakBend=Mathf.Max(peakBend,Mathf.Abs(curvature[i]));
-            speed[i]=Mathf.Min(tune.topSpeed,Mathf.Sqrt(tune.lateralAcceleration/Mathf.Max(.0005f,Mathf.Abs(curvature[i]))));
         }
         // Broad street-circuit turns need a lower entry threshold than mountain hairpins.
         driftCurvature=Mathf.Max(.001f,Mathf.Min(tune.driftCurvature,peakBend*.7f));
-        for(int j=count*2-1;j>=0;j--){
-            int i=j%count,k=Wrap(i+1);
-            speed[i]=Mathf.Min(speed[i],Mathf.Sqrt(speed[k]*speed[k]+2*tune.brakingAcceleration*Vector3.Distance(line[i],line[k])));
+        // On a clear straight the default plan is limited by the next braking point.
+        speed=BuildSpeedPlan(float.PositiveInfinity,tune.lateralAcceleration,tune.brakingAcceleration);
+    }
+    internal float[] BuildSpeedPlan(float maxSpeed,float cornerAcceleration,float brakeAcceleration){
+        var plan=new float[line.Length];
+        for(int i=0;i<plan.Length;i++)
+            plan[i]=Mathf.Min(maxSpeed,Mathf.Sqrt(cornerAcceleration/Mathf.Max(.0005f,Mathf.Abs(curvature[i]))));
+        for(int j=plan.Length*2-1;j>=0;j--){
+            int i=j%plan.Length,k=Wrap(i+1);
+            plan[i]=Mathf.Min(plan[i],Mathf.Sqrt(plan[k]*plan[k]+2*brakeAcceleration*Vector3.Distance(line[i],line[k])));
         }
+        return plan;
     }
     int Wrap(int i)=>(i%line.Length+line.Length)%line.Length;
     int At(float station)=>Wrap(Mathf.RoundToInt(station/step));
     Vector3 Right(int i)=>Vector3.Cross(Vector3.up,centre[Wrap(i+1)]-centre[Wrap(i-1)]).normalized;
+    internal Vector3 Centre(float s)=>centre[At(s)];
     public Vector3 Target(float s,float offset)=>line[At(s)]+Right(At(s))*offset;
     public float Offset(Vector3 point,float s){int i=At(s);return Vector3.Dot(point-line[i],Right(i));}
     public float Bend(float s)=>curvature[At(s)];
     public float Pace(float s)=>speed[At(s)];
+    internal float Pace(float s,float[] plan)=>(plan??speed)[At(s)];
     public float Station(Vector3 pos,float seed){
         int start=At(seed),best=start;float min=float.PositiveInfinity;
         for(int j=-15;j<=15;j++){int i=Wrap(start+j);float d=(pos-centre[i]).sqrMagnitude;if(d<min){best=i;min=d;}}

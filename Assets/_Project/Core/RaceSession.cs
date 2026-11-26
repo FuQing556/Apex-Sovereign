@@ -11,8 +11,10 @@ public class RaceSession:MonoBehaviour {
     int trackIndex;
     public GridRaceSettings gridSettings=new GridRaceSettings();
     public GridRace Grid{get;private set;}
+    public OnlineRace Online {get;private set;}
     Vector3 cameraKick,appliedKick;
     bool competitionMode;
+    bool onlineRound;
     const string PureGridKey="Apex.Grid.Pure";
     public bool PureGrid {get;private set;}=true;
     public void ToggleGridRules(){
@@ -35,15 +37,92 @@ public class RaceSession:MonoBehaviour {
     }
     public void NextLivery(){
         if(State!=Phase.Lobby || !SelectedCar.competition)return;
-        skin=(skin+1)%gridSettings.liveries.Length;
-        PlayerPrefs.SetInt("Apex.Garage.Livery",skin);ShowCar();
+        SelectLivery((skin+1)%gridSettings.liveries.Length);
+    }
+    public int Skin=>skin;
+    public void SelectLivery(int value){
+        if(Online!=null && Online.InRoom){Online.Pick(value);return;}
+        ApplyLivery(value);
+    }
+    public void ApplyLivery(int value){
+        if(State!=Phase.Lobby || value<0 || value>=gridSettings.liveries.Length || value==skin)return;
+        skin=value;
+#if APEX_ONLINE_CHECK || UNITY_EDITOR
+        if(!OnlinePairCheck.Running)
+#endif
+        {PlayerPrefs.SetInt("Apex.Garage.Livery",skin);PlayerPrefs.Save();}
+        bool reopen=workshop;bool oldAxle=axle;ShowCar();if(reopen){OpenWorkshop();SelectSlot(oldAxle);}
+    }
+    public GridLivery ChoiceLivery(int index)=>gridSettings.liveries[index].ForCar(SelectedCar,index==0);
+    public void AcceptRoomSelection(RaceSeat seat,string scene){
+        if(State!=Phase.Lobby)return;
+        int car=System.Array.FindIndex(entries,p=>p.spec.name==seat.car);
+        int track=System.Array.FindIndex(tracks,p=>p.scene==scene);
+        if(car<0 || track<0)return;
+        bool changed=choice!=car || trackIndex!=track || (seat.skin>=0 && skin!=seat.skin);
+        choice=car;trackIndex=track;if(seat.skin>=0)skin=seat.skin;
+        bool parts=Catalog.Installed(SelectedCar,true)!=seat.diff || Catalog.Installed(SelectedCar,false)!=seat.wheel;
+        if(!changed && !parts)return;
+#if APEX_ONLINE_CHECK || UNITY_EDITOR
+        if(!OnlinePairCheck.Running)
+#endif
+        {
+            PlayerPrefs.SetString("Apex.Garage.Car",SelectedCar.name);PlayerPrefs.SetInt("Apex.Garage.Livery",skin);
+            if(parts){Catalog.Install(SelectedCar,true,seat.diff);Catalog.Install(SelectedCar,false,seat.wheel);}
+            PlayerPrefs.Save();
+        }
+        bool inShop=workshop,oldAxle=axle;ShowCar();if(inShop){OpenWorkshop();SelectSlot(oldAxle);}
+    }
+    public GridLivery RoomLivery(int index,string model){
+        var prefab=System.Array.Find(entries,p=>p.spec.name==model);
+        return prefab?gridSettings.liveries[index].ForCar(prefab.spec,index==0):ChoiceLivery(index);
+    }
+    public RaceMessage OnlinePick(string kind)=>new RaceMessage{kind=kind,track=LoadedTrack,car=SelectedCar.name,skin=skin,
+        diff=Catalog.Installed(SelectedCar,true),wheel=Catalog.Installed(SelectedCar,false),full=panel.FullGR86Gears};
+    public void LoadOnlineTrack(string scene){
+        if(State!=Phase.Lobby)return;
+        trackIndex=System.Array.FindIndex(tracks,t=>t.scene==scene);
+        if(trackIndex<0)throw new System.ArgumentException("未知联机赛道");
+        StartCoroutine(Switch(true));
     }
     string LoadedTrack=>tracks!=null && tracks.Length>0?tracks[trackIndex].scene:trackScene;
+    string trialAccount="";
+    public static string TrialKey(string track,int revision,string car,string account=""){
+        string key=$"Apex.Trial.{track}.{revision}.{car}."+account.ToLowerInvariant();
+#if APEX_ONLINE_CHECK || UNITY_EDITOR
+        if(OnlinePairCheck.Running)return "QA."+key;
+#endif
+        return key;
+    }
+    void KeepTrial(){
+        var t=tracks[trackIndex];
+        void Keep(string account){
+            string key=TrialKey(t.scene,t.routeRevision,SelectedCar.name,account);
+            if(elapsed<PlayerPrefs.GetFloat(key,float.PositiveInfinity))PlayerPrefs.SetFloat(key,elapsed);
+        }
+        Keep("");
+        if(trialAccount.Length>0){
+            Keep(trialAccount);
+            if(Online.Account==trialAccount)Online.Records("trial",t.scene,t.routeRevision,SelectedCar.name,elapsed);
+        }
+        PlayerPrefs.Save();
+    }
+    public void SyncTrials(string account){
+        foreach(var t in tracks)foreach(var prefab in entries){
+            string model=prefab.spec.name;
+            float value=PlayerPrefs.GetFloat(TrialKey(t.scene,t.routeRevision,model,account),0);
+            if(value>0)Online.Records("trial",t.scene,t.routeRevision,model,value);
+        }
+    }
     string RecordingTrack=>tracks!=null && tracks.Length>0 && tracks[trackIndex].routeRevision>0
         ? LoadedTrack+"-v"+tracks[trackIndex].routeRevision : LoadedTrack;
     public string defaultTrackTitle="山脊大奖赛道";
     string TrackName=>tracks!=null && tracks.Length>0?tracks[trackIndex].title:defaultTrackTitle;
-    public void NextTrack(){if(State!=Phase.Lobby || tracks==null || tracks.Length==0)return;trackIndex=(trackIndex+1)%tracks.Length;RefreshGarage();}
+    public void NextTrack(){
+        if(State!=Phase.Lobby || tracks==null || tracks.Length==0)return;
+        if(Online!=null && Online.InRoom){if(Online.Owner==Online.Account)Online.Configure("track");return;}
+        trackIndex=(trackIndex+1)%tracks.Length;RefreshGarage();
+    }
     RaceGhost ghost;
     GhostShelf shelf;
     GhostRecording personal;
@@ -106,6 +185,7 @@ public class RaceSession:MonoBehaviour {
     public Phase State {get;private set;}
     public RaceCar Car {get;private set;}
     Circuit circuit; Camera chase; GameObject preview; int choice,nextGate,lap;
+    RouteNotes notes;
     float countdown,elapsed,lapStart,best,last; bool invalid,practice;
     Vector3 previous;
     public bool showDriveMonitor;
@@ -120,7 +200,7 @@ public class RaceSession:MonoBehaviour {
         choice=System.Array.FindIndex(entries,e=>e.spec.name==saved);
         if(choice<0)choice=Mathf.Max(0,System.Array.FindIndex(entries,e=>e.spec.competition));
         if(sounds){signals=gameObject.AddComponent<AudioSource>();signals.playOnAwake=false;}
-        panel.Connect(this);yield return Switch(false);
+        Online=gameObject.AddComponent<OnlineRace>();panel.Connect(this);Online.ConnectGarage(this);yield return Switch(false);
     }
     void StartSignal(){
         int second=Mathf.Max(0,Mathf.CeilToInt(countdown));
@@ -133,15 +213,25 @@ public class RaceSession:MonoBehaviour {
         if(clip)signals.PlayOneShot(clip,sounds.signalGain);
     }
     public void Primary(){
+        if(Online!=null && Online.InRoom){
+            if(State==Phase.Results)Online.ReturnToRoom();
+            else if(State==Phase.Lobby){
+                if(!panel.hall.IsOpen && Online.CanStart)Online.StartRoom();
+                else panel.hall.Open();
+            }
+            return;
+        }
+        if(State==Phase.Results && onlineRound){ExitOnlineTrack();return;}
         if(State==Phase.Lobby || State==Phase.Results)StartCoroutine(Switch(true));
     }
     public void Secondary(){
+        if(Online!=null && Online.InRoom){if(State==Phase.Lobby)Online.Configure("car");else Online.Leave();return;}
         if(State==Phase.Lobby){if(entries.Length<2)return;choice=(choice+1)%entries.Length;PlayerPrefs.SetString("Apex.Garage.Car",SelectedCar.name);PlayerPrefs.Save();ShowCar();}
         else if(State!=Phase.Loading)StartCoroutine(Switch(false));
     }
     IEnumerator Switch(bool race){
         pending=null;pendingFrames=null;
-        Grid=null;
+        Grid=null;notes=null;
         cameraKick=appliedKick=Vector3.zero;
         State=Phase.Loading;panel.Loading();
         if(signals)signals.Stop();
@@ -153,8 +243,10 @@ public class RaceSession:MonoBehaviour {
         var dest=race?LoadedTrack:lobbyScene;
         yield return SceneManager.LoadSceneAsync(dest,LoadSceneMode.Additive);
         SceneManager.SetActiveScene(SceneManager.GetSceneByName(dest));
+        if(race && Online.ExitPending){yield return Switch(false);yield break;}
+        onlineRound=race && Online.ActiveRace;
         if(!race){
-            Car=null;ghost=null;workshop=false;State=Phase.Lobby;ShowCar();yield break;
+            Car=null;ghost=null;workshop=false;State=Phase.Lobby;ShowCar();Online.GarageReady();yield break;
         }
         circuit=FindAnyObjectByType<Circuit>(); chase=Camera.main;
         speedEffect=0;
@@ -165,9 +257,9 @@ public class RaceSession:MonoBehaviour {
             wind.playOnAwake=false;wind.loop=true;wind.clip=sounds.wind;wind.volume=0;wind.Play();
         }
         var marks=tyreMarkPrefab?Instantiate(tyreMarkPrefab,Vector3.zero,Quaternion.identity):null;
-        if(RacingGrid){
+        if(Online.ActiveRace || RacingGrid){
             Grid=new GridRace(circuit,tracks!=null && tracks.Length>0?tracks[trackIndex].layout:null,gridSettings,entries[choice],
-                entries,PureGrid,skin,Catalog,marks,sounds);
+                entries,PureGrid,skin,Catalog,marks,sounds,Online.StartSeats,Online.LocalSeat,Online.IsGuest);
             Car=Grid.Player.car;
             foreach(var e in Grid.entries)e.car.CarContactImpulse+=OnContactImpulse;
         }else{
@@ -181,8 +273,11 @@ public class RaceSession:MonoBehaviour {
             airflow=Car.gameObject.AddComponent<BodyAirflow>();
             airflow.Bind(Car,airflowMaterial,airflowOffset,airflowLifetime);
         }
+        if(!Online.ActiveRace)Car.UseRestrictedGears=!panel.FullGR86Gears;
         Car.Driver=new LocalDriver(Car,panel.AdvancedControls,panel.KeyboardRecovery);
-        Car.gameObject.AddComponent<DriveTelemetry>().Begin(this,Car,LoadedTrack);
+        // WheelCollider telemetry is only meaningful on the machine running the physics.
+        if(!Online.IsGuest)Car.gameObject.AddComponent<DriveTelemetry>().Begin(this,Car,LoadedTrack);
+        trialAccount=Online.Account;
         previous=Car.transform.position;nextGate=1;lap=1;elapsed=lapStart=last=nextHud=0;best=float.PositiveInfinity;invalid=practice=false;
         countdown=circuit.startDelay;State=Phase.Countdown;
         if(Grid==null)Car.gameObject.AddComponent<PlayerGhostCapture>().Begin(this,RecordingTrack);
@@ -190,12 +285,25 @@ public class RaceSession:MonoBehaviour {
         greenLight=Time.fixedTimeAsDouble;
         var paint=Grid!=null?Grid.Player.livery.paint:SelectedCar.competition?GarageLivery.paint:SelectedCar.FactoryColor;
         panel.Drive(Car,circuit,tracks!=null && tracks.Length>0?tracks[trackIndex].layout:null,TrackName,paint);
+        if(panel.CoachMode!=0){
+            var layout=tracks!=null && tracks.Length>0?tracks[trackIndex].layout:null;
+            notes=new RouteNotes(Grid?.route??new GridRoute(circuit,layout,gridSettings));
+        }
         panel.BindOpponent(ghost);
         panel.map.Field=Grid;
         UpdateHud();
         shownSecond=-1;
         StartSignal();
         Follow(true);
+        if(Online.ActiveRace)Online.TrackReady();
+    }
+    public void ExitOnlineTrack(){if(State!=Phase.Lobby && State!=Phase.Loading)StartCoroutine(Switch(false));}
+    public void ShowNetworkFrame(float raceTime,bool finished){
+        if(!Online.IsGuest || Grid==null)return;
+        elapsed=raceTime;
+        if(finished){State=Phase.Results;Grid.Stop();panel.GridFinish(Grid,Online.InRoom);return;}
+        if(State!=Phase.Driving){State=Phase.Driving;Grid.Green();panel.ClearSignal();}
+        if(elapsed>=nextHud){nextHud=elapsed+hudInterval;UpdateHud();}
     }
     void ShowCar(){
         if(preview){preview.SetActive(false);Destroy(preview);}
@@ -220,6 +328,7 @@ public class RaceSession:MonoBehaviour {
     }
     public void InstallPart(){
         if(!workshop)return;
+        if(Online.InRoom){Online.Fit(axle,candidate);return;}
         Catalog.Install(SelectedCar,axle,candidate);PreviewPart();
     }
     public void CloseWorkshop(){workshop=false;RefreshGarage();}
@@ -244,19 +353,27 @@ public class RaceSession:MonoBehaviour {
     }
     void FixedUpdate(){
         if(State==Phase.Countdown){
+            if(Online.ActiveRace && !Online.Green){panel.signal.text="…";panel.signalCaption.text="等待其他车手载入";return;}
+            if(Online.IsGuest && countdown<=Time.fixedDeltaTime)return;
             countdown-=Time.fixedDeltaTime;StartSignal();
             if(countdown<=0){Car.EnabledDrive=true;State=Phase.Driving;previous=Car.transform.position;greenLight=Time.fixedTimeAsDouble;}
             if(State==Phase.Driving)Grid?.Green();
             return;
         }
         if(State!=Phase.Driving)return;
+        if(Online.IsGuest){
+            if(!Grid.Player.Finished && Car.Chassis.position.y<circuit.resetHeight)ResetCar();
+            if(Grid.Player.Finished)Grid.LocateLocal();
+            return;
+        }
         elapsed=(float)(Time.fixedTimeAsDouble-greenLight);var current=Car.transform.position;
         if(Grid!=null){
             if(!Grid.Player.Finished && current.y<circuit.resetHeight)ResetCar();
             bool ended=Grid.Step(elapsed,Time.fixedDeltaTime);
             lap=Grid.Lap(Grid.Player);nextGate=Grid.Player.next;
             if(ended){
-                State=Phase.Results;Grid.Stop();panel.GridFinish(Grid);
+                State=Phase.Results;Grid.Stop();panel.GridFinish(Grid,Online.InRoom);
+                if(Online.ActiveRace)Online.SendFrame(true);
                 if(signals)PlaySignal(sounds.finish);
                 return;
             }
@@ -270,6 +387,7 @@ public class RaceSession:MonoBehaviour {
                 last=elapsed-lapStart;lapStart=elapsed;if(!invalid)best=Mathf.Min(best,last);invalid=false;
                 if(lap==circuit.laps){
                     State=Phase.Results;Car.EnabledDrive=false;panel.Finish(elapsed,best,practice);
+                    if(!practice && !onlineRound)KeepTrial();
                     if(signals)PlaySignal(sounds.finish);
                     return;
                 }
@@ -283,6 +401,14 @@ public class RaceSession:MonoBehaviour {
         nextHud=elapsed+hudInterval;UpdateHud();
     }
     void UpdateHud(){
+        if(notes!=null && State==Phase.Driving){
+            if(Grid!=null && Grid.Player.Finished)panel.QuietCoach();
+            else{
+                bool lastLap=(Grid!=null?Grid.Lap(Grid.Player):lap)==circuit.laps;
+                var call=notes.Observe(Car.Chassis.position,Car.Chassis.linearVelocity,lastLap);
+                if(call!=null)panel.ReportTurn(call);
+            }
+        }
         if(Grid!=null){
             var e=Grid.Watching;
             panel.Instruments(e.car,circuit,Grid.Lap(e),e.next,elapsed,0,0,float.PositiveInfinity,false);
@@ -291,17 +417,21 @@ public class RaceSession:MonoBehaviour {
         }
         panel.Instruments(Car,circuit,lap,nextGate,elapsed,lapStart,last,best,showDriveMonitor);
     }
-    void ResetCar(){
-        var t=circuit.gates[(nextGate+circuit.gates.Length-1)%circuit.gates.Length];
+    public void ResetCar(){
+        var t=circuit.gates[((Grid?.Player.next??nextGate)+circuit.gates.Length-1)%circuit.gates.Length];
         Car.ResetDrift();Car.Chassis.position=t.position+Vector3.up*.6f;Car.Chassis.rotation=t.rotation;
         Car.Chassis.linearVelocity=Car.Chassis.angularVelocity=Vector3.zero;previous=Car.Chassis.position;invalid=practice=true;
         speedEffect=0;
         Grid?.ResetPlayer();
+        if(notes!=null){notes.ResetAtGate(((Grid?.Player.next??nextGate)+circuit.gates.Length-1)%circuit.gates.Length);panel.QuietCoach();}
     }
+    public float RaceTime=>elapsed;
     void Update(){
         if(State!=Phase.Driving)return;
         if(Keyboard.current?.f7Key.wasPressedThisFrame==true)showDriveMonitor=!showDriveMonitor;
-        if(Keyboard.current?.backspaceKey.wasPressedThisFrame==true && !(Grid?.Player.Finished??false))ResetCar();
+        if(Keyboard.current?.backspaceKey.wasPressedThisFrame==true && !(Grid?.Player.Finished??false)){
+            ResetCar();
+        }
     }
     void LateUpdate(){
         if(!Car || !chase || State==Phase.Loading)return;

@@ -1,7 +1,7 @@
 using UnityEngine;
 
 namespace Apex {
-    [RequireComponent(typeof(RaceCar))]
+    [DefaultExecutionOrder(50), RequireComponent(typeof(RaceCar))]
     public sealed class TyreSlipPlume : MonoBehaviour {
         public Material plume;
         [Min(0)] public float onsetMetresPerSecond = 2.4f;
@@ -40,24 +40,21 @@ namespace Apex {
             smoke.Play();
         }
 
-        void FixedUpdate() {
+        void LateUpdate() {
             if(!smoke)return;
             for(int i=0;i<car.wheels.Length;i++){
-                var wheel=car.wheels[i];
-                if(!wheel.GetGroundHit(out var hit)){remainder[i]=0;continue;}
-                var velocity=car.Chassis.GetPointVelocity(hit.point);
-                float slip=RaceCar.ContactSlipSpeed(wheel,hit,velocity);
-                float amount=Mathf.InverseLerp(onsetMetresPerSecond,fullPlumeMetresPerSecond,slip);
+                if(!car.TyreContact(i,out var contact,out var point,out var normal,out _)){remainder[i]=0;continue;}
+                float amount=Mathf.InverseLerp(onsetMetresPerSecond,fullPlumeMetresPerSecond,contact.slip);
                 if(amount<=0){remainder[i]=0;continue;}
-                remainder[i]+=amount*particlesPerSecond*Time.fixedDeltaTime;
+                remainder[i]+=amount*particlesPerSecond*Mathf.Min(.1f,Time.deltaTime);
                 int count=Mathf.FloorToInt(remainder[i]);remainder[i]-=count;
                 if(count==0)continue;
                 var p=new ParticleSystem.EmitParams {
-                    position=hit.point+hit.normal*.12f,
-                    velocity=velocity*.10f+hit.normal*(.6f+.65f*amount),
+                    position=point+normal*.06f,
+                    velocity=car.VisualVelocity*.10f+normal*(.6f+.65f*amount),
                     startSize=.62f+.75f*amount,startLifetime=Mathf.Lerp(.8f,MaxLifetime,amount),
                     rotation=(Time.fixedTime*137+i*53)%360,
-                    startColor=car.WheelCover(i)==RoadCover.Grass?dustColour:rubberColour
+                    startColor=contact.cover==RoadCover.Grass?dustColour:rubberColour
                 };
                 smoke.Emit(p,count);
             }

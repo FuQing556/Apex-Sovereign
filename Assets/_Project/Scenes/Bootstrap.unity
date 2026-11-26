@@ -415,7 +415,6 @@ MonoBehaviour:
     lineWidth: 3.5
     lateralAcceleration: 9.3
     brakingAcceleration: 7.4
-    topSpeed: 42
     lookBase: 6.5
     lookSeconds: 0.5
     trafficClearance: 3.1

@@ -1,0 +1,103 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Apex {
+public sealed partial class OnlineLobby {
+    RectTransform roomBrowser;
+    Button inviteInbox;
+    string roomFeedback="";
+    static readonly Color errorInk=new Color32(255,165,140,255);
+    public void BeginRoomRequest(){roomFeedback="";if(page==Page.Rooms)UpdateRoomControls();}
+    public void RoomUpdated(){roomFeedback="";Refresh();}
+    static bool ValidCode(string value){
+        if(value.Length!=6)return false;
+        foreach(char c in value)if(!Uri.IsHexDigit(c))return false;
+        return true;
+    }
+    void UpdateRoomControls(){
+        bool inside=net.InRoom,valid=ValidCode(code.text);
+        create.interactable=!net.Joining;join.interactable=!net.Joining && valid;
+        string feedback=roomFeedback;
+        if(!inside && feedback.Length==0 && code.text.Length>0 && !valid)feedback="房间号由 6 位数字或 A–F 字母组成";
+        status.text=feedback.Length>0?feedback:inside?net.RoomNotice:net.Joining?"正在进入房间…":"";
+        status.color=roomFeedback.Length>0?errorInk:mint;
+        Rect(status,0,1,24,inside?-68:-200,inside?840:540,32);
+    }
+    void BuildRoomBrowser(){
+        title=Label(card,"比赛房间",30,24,15,340,50);
+        close=Button(card,"返回大厅",Close);Rect(close,1,1,-24,-22,116,38);
+        status=Label(card,"",17,24,68,600,32);
+        roomBrowser=Group(card,"创建与加入");Stretch(roomBrowser);
+        create=ActionButton(roomBrowser,"创建房间",24,90,540,()=>net.Join("",true));
+        code=Input(roomBrowser,"好友的 6 位房间号",24,150,358,false);code.characterLimit=6;
+        code.onValueChanged.AddListener(_=>{roomFeedback="";UpdateRoomControls();});
+        join=ActionButton(roomBrowser,"加入房间",398,150,166,()=>net.Join(code.text,false));
+        code.onSubmit.AddListener(_=>{if(!code.wasCanceled && join.IsInteractable())net.Join(code.text,false);});
+        inviteInbox=ActionButton(roomBrowser,"房间邀请",24,250,540,()=>OpenSocial(SocialPage.Invitations));
+    }
+    void BuildStartingGrid(){
+        roomPanel=Group(card,"发车区");roomPanel.anchorMin=Vector2.zero;roomPanel.anchorMax=Vector2.one;
+        roomPanel.offsetMin=roomPanel.offsetMax=Vector2.zero;
+        roomTitle=Label(roomPanel,"",22,24,96,530,38);
+        trackChoice=Button(roomPanel,"更换赛道",()=>net.Configure("track"));Rect(trackChoice,1,1,-24,-94,140,38);
+        for(int i=0;i<4;i++)BuildSeat(i);
+        carChoice=Choice("切换车型","car",24,194);
+        diffChoice=Choice("差速器","diff",232,358);
+        wheelChoice=Choice("轮面","wheel",604,356);
+        var sw=Group(roomPanel,"房间色盘");Rect(sw,0,1,24,-421,314,40);roomSwatches=Swatches(sw);
+        start=Button(roomPanel,"开始比赛",net.StartRoom);Rect(start,1,0,-204,18,222,44);
+        startLabel=start.GetComponentInChildren<Text>();
+        startHint=Label(roomPanel,"",16,24,476,523,42);
+        leave=Button(roomPanel,"离开房间",net.Leave);Rect(leave,1,0,-24,18,164,44);
+        ActionButton(roomPanel,"好友",456,20,96,()=>OpenSocial(SocialPage.Friends));
+        ActionButton(roomPanel,"聊天",564,20,96,()=>OpenSocial(SocialPage.Messages));
+        ActionButton(roomPanel,"成绩册",672,20,132,OpenRecords);
+    }
+    Button Choice(string label,string field,float x,float w){
+        var button=Button(roomPanel,label,()=>net.Configure(field));Rect(button,0,1,x,-368,w,40);
+        return button;
+    }
+    static string ModelName(RaceSeat seat)=>seat.car=="Okuibuki"?"GR86":"领克 155";
+    void BuildSeat(int i){
+        var slot=Group(roomPanel,"车位 "+(i+1));Rect(slot,0,1,24+i*239,-150,223,195);
+        slot.gameObject.AddComponent<Image>().color=new Color32(26,40,47,255);
+        var stripe=Group(slot,"车色");Rect(stripe,0,1,0,0,223,4);seatStripe[i]=stripe.gameObject.AddComponent<Image>();
+        seatName[i]=Label(slot,"",16,10,4,203,30);
+        var picture=Group(slot,"赛车");Rect(picture,0,1,0,-35,223,113);
+        picture.gameObject.AddComponent<RawImage>().raycastTarget=false;seatPreview[i]=picture.gameObject.AddComponent<RoomCarPreview>();
+        seatDetail[i]=Label(slot,"",15,10,148,203,46);
+        seatAction[i]=Button(slot,"车位操作",()=>{if(i<net.Members.Length+net.Bots)net.Configure("bots",-1);else OpenSocial(SocialPage.Seat);});
+        Rect(seatAction[i],.5f,.5f,0,0,160,48);
+    }
+    void ShowRoom(){
+        bool owner=net.Owner==net.Account;
+        roomTitle.text=(net.Track=="Ridge"?"山脊大奖赛道":"滨海湾夜赛")+"　　 "+net.Members.Length+" 名车手  /  "+net.Bots+" 台 AI";
+        trackChoice.gameObject.SetActive(owner);
+        for(int i=0;i<4;i++){
+            var member=i<net.Members.Length?net.Members[i]:null;
+            bool bot=member==null && i<net.Members.Length+net.Bots;
+            seatPreview[i].Bind(race,member);
+            seatStripe[i].color=member!=null && member.skin>=0?race.RoomLivery(member.skin,member.car).paint:new Color(.22f,.32f,.35f);
+            string badge=member==null?"":member.name==net.Owner?(owner?"房主 · 你":"房主"):member.name==net.Account?"你":"";
+            seatName[i].text=member!=null?(badge.Length>0?badge+"　":"")+member.name:bot?"AI 车手":"空车位";
+            seatDetail[i].text=member!=null?ModelName(member)+" · "+(member.skin<0?"待选色":race.RoomLivery(member.skin,member.car).title)+"\n"+
+                p.catalog.differentials[member.diff].title+" / "+p.catalog.wheels[member.wheel].title:bot?"发车时随机抽车和配件":"";
+            seatAction[i].gameObject.SetActive(member==null);seatAction[i].interactable=owner || !bot;
+            seatAction[i].GetComponentInChildren<Text>().text=bot?(owner?"− 移除 AI":"随机 AI"):"+ 添加车手";
+        }
+        var mine=Array.Find(net.Members,m=>m.name==net.Account);
+        if(mine!=null){
+            carChoice.GetComponentInChildren<Text>().text="车型 · "+ModelName(mine)+"  ›";
+            diffChoice.GetComponentInChildren<Text>().text="差速器 · "+p.catalog.differentials[mine.diff].title+"  ›";
+            wheelChoice.GetComponentInChildren<Text>().text="轮面 · "+p.catalog.wheels[mine.wheel].title+"  ›";
+        }
+        start.interactable=net.CanStart;startLabel.text=owner?"开始比赛":"等待房主发车";
+        start.targetGraphic.color=start.interactable?new Color(.14f,.49f,.39f):new Color(.25f,.32f,.34f);
+        var choosing=Array.FindAll(net.Members,m=>m.skin<0);
+        var reviewing=Array.FindAll(net.Members,m=>m.reviewing);
+        startHint.text=reviewing.Length>0?"等待返回房间　"+string.Join("、",Array.ConvertAll(reviewing,m=>m.name)):choosing.Length>0?"待选车色　"+string.Join("、",Array.ConvertAll(choosing,m=>m.name)):
+            net.Members.Length+net.Bots<2?"点击空车位邀请好友或添加 AI。":owner?"阵容就绪，可以发车。":"由 "+net.Owner+" 发车。";
+    }
+}
+}

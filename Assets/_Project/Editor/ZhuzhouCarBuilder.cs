@@ -62,6 +62,7 @@ public static class ZhuzhouCarBuilder {
         s.mass=1265;s.wheelbase=2.76f;s.track=1.658f;s.radius=s.rearRadius=.33f;
         s.visualTyreWidths=new Vector2(.26f,.26f);s.frontWeight=.60f;s.centerHeight=.32f;
         s.frontSpring=74000;s.rearSpring=56000;s.travel=.13f;s.damper=4000;s.wheelMass=22;
+        s.gridDrivingProfile=GridDrivingProfile.Lynk155;
         s.upshift=6600;s.downshift=3300;s.idle=1000;s.finalDrive=3.70f;s.gears=new[]{3.0f,2.15f,1.68f,1.38f,1.17f,1.0f};
         s.engineNm=new AnimationCurve(new Keyframe(1000,125),new Keyframe(2200,295),new Keyframe(3300,420),
             new Keyframe(5000,420),new Keyframe(5750,410),new Keyframe(6300,384),new Keyframe(6700,350),new Keyframe(7000,300));
@@ -72,6 +73,7 @@ public static class ZhuzhouCarBuilder {
         }
         s.engineNm=curve;s.enginePowerMap=null;
         s.roadSpeedAutomaticShifts=true;s.handbrakeCutsDrive=false;s.poweredDrift=false;s.boostGain=0;
+        s.slipSteerGain=0;
         s.steeringBySpeed=new AnimationCurve(new Keyframe(0,32),new Keyframe(22,21),new Keyframe(50,10),new Keyframe(72,8));
         return s;
     }
@@ -93,6 +95,7 @@ public static class ZhuzhouCarBuilder {
                 var spring=wheel.suspensionSpring;spring.spring=i<2?spec.frontSpring:spec.rearSpring;spring.damper=spec.damper;
                 spring.targetPosition=.5f;wheel.suspensionSpring=spring;
             }
+            VehicleArtBuilder.AddTyrePlume(car);
             PrefabUtility.SaveAsPrefabAsset(root,CarPath);
         }finally{Object.DestroyImmediate(root);}
     }

@@ -11,6 +11,7 @@
 /Assets/_Recovery/
 /Assets/_Recovery.meta
 /GhostSaves/
+/Server/data/
 
 # IDE, Python and thumbnail caches
 /.vs/
@@ -31,6 +32,9 @@ __pycache__/
 !/毕设资料/01-前期调研/
 /毕设资料/01-前期调研/*
 !/毕设资料/01-前期调研/漂移与轮胎动力学.bib
+!/毕设资料/01-前期调研/赛车界面设计.bib
+!/毕设资料/01-前期调研/赛车原型与文献笔记.md
+!/毕设资料/01-前期调研/大厅主题对照/
 !/毕设资料/02-车辆设计/
 /毕设资料/02-车辆设计/*
 !/毕设资料/02-车辆设计/SHIBATA-31/

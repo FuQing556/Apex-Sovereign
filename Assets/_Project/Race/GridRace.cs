@@ -9,7 +9,9 @@ public sealed class GridEntry {
     public readonly GridRole role;
     public readonly GridLivery livery;
     public readonly int slot;
-    public string Name=>Names[(int)role]+" "+car.spec.factoryRaceNumber;
+    public string account;
+    public bool retired;
+    public string Name=>string.IsNullOrEmpty(account)?Names[(int)role]+" "+car.spec.factoryRaceNumber:account;
     public int passed, next=1;
     public float station,progress,finish=float.PositiveInfinity;
     public bool Finished=>!float.IsPositiveInfinity(finish);
@@ -19,38 +21,58 @@ public sealed class GridEntry {
     }
 }
 public sealed class GridRace {
-    public readonly GridEntry[] entries=new GridEntry[4], order=new GridEntry[4];
+    public readonly GridEntry[] entries,order;
     public readonly GridRoute route;
     public readonly Circuit course;
     public readonly GridRaceSettings tune;
-    public GridEntry Player=>entries[0];
+    readonly int localSeat;
+    public GridEntry Player=>entries[localSeat];
     public GridEntry Watching{get;private set;}
-    public float Deadline{get;private set;}=float.PositiveInfinity;
+    public float Deadline {
+        get {
+            float firstFinish=float.PositiveInfinity;
+            foreach(var entry in entries)firstFinish=Mathf.Min(firstFinish,entry.finish);
+            return firstFinish+tune.finishWindow;
+        }
+    }
     int finishCount;
-    public GridEntry ActiveLeader {get{foreach(var e in order)if(!e.Finished)return e;return null;}}
+    public GridEntry ActiveLeader {get{foreach(var e in order)if(!e.Finished && !e.retired)return e;return null;}}
     public GridRace(Circuit course,RoadLayout layout,GridRaceSettings settings,RaceCar chosen,RaceCar[] garage,
-        bool pure,int selected,WorkshopCatalog catalog,TyreMarkField marks,DrivingSounds sounds){
+        bool pure,int selected,WorkshopCatalog catalog,TyreMarkField marks,DrivingSounds sounds,
+        RaceSeat[] seats=null,int localSeat=0,bool replicas=false){
+        this.localSeat=localSeat;
+        int count=seats?.Length??4;
+        entries=new GridEntry[count];order=new GridEntry[count];
         this.course=course;tune=settings;route=new GridRoute(course,layout,tune);
         var pool=pure?null:Array.FindAll(garage,car=>car && car.spec && car.spec.competition);
         var slots=new[]{0,1,2,3};Shuffle(slots,0);
-        var skins=new[]{0,1,2,3};(skins[0],skins[selected])=(skins[selected],skins[0]);Shuffle(skins,pure?1:0);
-        for(int i=0;i<4;i++){
+        var skins=new[]{0,1,2,3};(skins[0],skins[selected])=(skins[selected],skins[0]);Shuffle(skins,1);
+        for(int i=0;i<count;i++){
+            var seat=seats?[i];
+            if(seat!=null){skins[i]=seat.skin;slots[i]=seat.slot;}
             var grid=course.grid;
-            var pos=grid.position+grid.right*((slots[i]-1.5f)*tune.slotSpacing);
-            var prefab=pure?chosen:pool[UnityEngine.Random.Range(0,pool.Length)];
+            var pos=grid.position+grid.right*((slots[i]-(count-1)*.5f)*tune.slotSpacing);
+            var prefab=seat!=null?Array.Find(garage,p=>p.spec.name==seat.car):
+                i==0 || pure?chosen:pool[UnityEngine.Random.Range(0,pool.Length)];
             var car=UnityEngine.Object.Instantiate(prefab,pos,grid.rotation);
             var livery=tune.liveries[skins[i]].ForCar(car.spec,skins[i]==0);
-            var entry=new GridEntry(car,(GridRole)i,livery,slots[i]);
+            var entry=new GridEntry(car,(GridRole)(seat?.role??i),livery,slots[i]){account=seat?.name};
             car.name=entry.Name;entries[i]=order[i]=entry;
             if(catalog){
-                if(entry.role==GridRole.Player)
+                if(seat!=null)car.FitParts(catalog.differentials[seat.diff],catalog.wheels[seat.wheel]);
+                else if(entry.role==GridRole.Player)
                     car.FitParts(catalog.InstalledPart(car.spec,true),catalog.InstalledPart(car.spec,false));
                 else car.FitParts(Draw(catalog.differentials),Draw(catalog.wheels));
             }
             entry.livery.Apply(car.gameObject,skins[i]==0);
+            if(seat!=null)car.UseRestrictedGears=!seat.full;
             if(marks)marks.Track(car);
+            if(seat!=null && i!=localSeat && (replicas || seat.role==0)){car.MakeReplica();continue;}
             VehicleAudio.Attach(car,sounds);
-            if(i>0)car.Driver=new GridDriver(this,entry);
+            if(entry.role!=GridRole.Player){
+                car.UseRestrictedGears=entry.role!=GridRole.Hunter;
+                car.Driver=new GridDriver(this,entry);
+            }
         }
         Watching=Player;
     }
@@ -59,17 +81,42 @@ public sealed class GridRace {
     static void Shuffle(int[] items,int start){
         for(int i=items.Length-1;i>start;i--){int j=UnityEngine.Random.Range(start,i+1);(items[i],items[j])=(items[j],items[i]);}
     }
+    public void Withdraw(int index,float confirmedFinish){
+        var entry=entries[index];
+        if(confirmedFinish>=0){entry.finish=confirmedFinish;return;}
+        if(entry.retired)return;
+        if(entry.Finished){entry.finish=float.PositiveInfinity;finishCount=Math.Max(0,finishCount-1);}
+        entry.retired=true;
+        entry.car.gameObject.SetActive(false);
+        SortReplicas();
+    }
     public void Green(){foreach(var e in entries){e.previous=e.car.Chassis.position;e.car.EnabledDrive=true;}}
     public int Lap(GridEntry e)=>Mathf.Min(course.laps,1+e.passed/course.gates.Length);
     public void ResetPlayer(){
-        int last=(Player.next+course.gates.Length-1)%course.gates.Length;
-        Player.previous=Player.car.Chassis.position;Player.station=route.Gate(last);
+        ResetEntry(Player);
+    }
+    public void ResetEntry(GridEntry entry){
+        ResetEntryAt(entry,entry.car.Chassis.position);
+    }
+    public void ResetEntryAt(GridEntry entry,Vector3 position){
+        int last=(entry.next+course.gates.Length-1)%course.gates.Length;
+        entry.previous=position;entry.station=route.Gate(last);
+    }
+    public void SortReplicas(){
+        Array.Sort(order,Compare);
+        Watching=Player.Finished && ActiveLeader!=null?ActiveLeader:Player;
     }
     public bool Step(float now,float dt){
         foreach(var e in entries){
-            var pos=e.car.Chassis.position;
+            if(!e.retired && !e.car.Replica)Advance(e,e.car.Chassis.position,now,dt);
+        }
+        Array.Sort(order,Compare);
+        if(Watching.Finished && ActiveLeader!=null)Watching=ActiveLeader;
+        return Array.TrueForAll(entries,e=>e.Finished || e.retired) || now>=Deadline;
+    }
+    public void Advance(GridEntry e,Vector3 pos,float now,float dt){
             e.station=route.Station(pos,e.station);
-            if(e.Finished)continue;
+            if(e.Finished)return;
             if(course.Crossed(e.next,e.previous,pos)){
                 var gate=course.gates[e.next];
                 float a=Vector3.Dot(e.previous-gate.position,gate.forward),b=Vector3.Dot(pos-gate.position,gate.forward);
@@ -77,20 +124,23 @@ public sealed class GridRace {
                 if(crossTime<=Deadline){
                     e.passed++;e.next=(e.next+1)%course.gates.Length;
                     if(e.passed==course.gates.Length*course.laps){
-                        e.finish=crossTime;Deadline=Mathf.Min(Deadline,crossTime+tune.finishWindow);
+                        e.finish=crossTime;
                         float parkAt=tune.firstParkingStation+(entries.Length-1-finishCount++)*tune.parkingInterval;
-                        e.car.Driver=new FinishDriver(this,e,parkAt);
+                        if(!e.car.Replica)e.car.Driver=new FinishDriver(this,e,parkAt);
                     }
                 }
             }
             e.previous=pos;e.progress=e.passed+route.Fraction(e.next,e.station);
-        }
-        Array.Sort(order,Compare);
-        if(Watching.Finished && ActiveLeader!=null)Watching=ActiveLeader;
-        return finishCount==entries.Length || now>=Deadline;
     }
+    public void ParkLocal(){
+        int rank=Array.IndexOf(order,Player);
+        Player.car.Driver=new FinishDriver(this,Player,tune.firstParkingStation+(entries.Length-1-rank)*tune.parkingInterval);
+    }
+    public void LocateLocal(){Player.station=route.Station(Player.car.Chassis.position,Player.station);}
     static int Compare(GridEntry a,GridEntry b){
-        int c=a.finish.CompareTo(b.finish);
+        int c=a.retired.CompareTo(b.retired);
+        if(c!=0)return c;
+        c=a.finish.CompareTo(b.finish);
         if(c!=0)return c;
         c=b.progress.CompareTo(a.progress);return c!=0?c:a.slot.CompareTo(b.slot);
     }

@@ -297,6 +297,7 @@ GameObject:
   - component: {fileID: 2062118319204461339}
   - component: {fileID: 6813753340358052304}
   - component: {fileID: 230601668942117041}
+  - component: {fileID: 4535190429740312447}
   m_Layer: 0
   m_Name: Zhuzhou155Car
   m_TagString: Untagged
@@ -421,6 +422,24 @@ MonoBehaviour:
   - {fileID: 7649604270031338826}
   - {fileID: 3164177962385034259}
   - {fileID: 395958755033540397}
+--- !u!114 &4535190429740312447
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3759855797355568564}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 213a8a9ac1964de439348addffd440ac, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Apex.TyreSlipPlume
+  plume: {fileID: 2100000, guid: b0e3d9ded95f87048a08fb4a230dc1e8, type: 2}
+  onsetMetresPerSecond: 2.4
+  fullPlumeMetresPerSecond: 14
+  particlesPerSecond: 42
+  rubberColour: {r: 0.83, g: 0.85, b: 0.87, a: 0.46}
+  dustColour: {r: 0.54, g: 0.46, b: 0.29, a: 0.32}
 --- !u!1001 &2273379863052085320
 PrefabInstance:
   m_ObjectHideFlags: 0

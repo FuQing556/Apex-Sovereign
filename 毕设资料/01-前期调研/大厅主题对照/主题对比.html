@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apex Sovereign · 大厅主题对比</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eff0ed; color: #202426; font: 16px/1.5 Inter, "Microsoft YaHei", sans-serif; }
+  main { max-width: 1440px; margin: auto; padding: clamp(12px, 2vw, 32px); }
+  h1 { margin: 0; font-size: clamp(22px, 3vw, 34px); }
+  p { margin: 3px 0 16px; color: #454c50; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 10px; border: 0; padding: 0; margin: 0 0 14px; }
+  .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  label { --paper: #fff; --ink: #202427; --edge: #a9aaa6; background: var(--paper); color: var(--ink); border: 2px solid var(--edge); border-radius: 3px; display: inline-flex; align-items: center; padding: 9px 14px; box-shadow: 1px 3px 0 #0003; cursor: pointer; user-select: none; font-weight: 650; transition: transform 100ms ease-out, box-shadow 100ms ease-out; }
+  label.tech { --paper: #193440; --ink: #d8f8fa; --edge: #3a7884; }
+  label.ticket { --paper: #f6e9d7; --ink: #571d1b; --edge: #a25851; border-inline-end-style: dashed; }
+  label::after { content: "✓"; margin-inline-start: 9px; visibility: hidden; }
+  input:checked + label { border-color: var(--ink); }
+  input:checked + label::after { visibility: visible; }
+  input:focus-visible + label { outline: 3px solid #065ac5; outline-offset: 3px; }
+  @media (hover: hover) { label:hover { transform: translateY(-2px); box-shadow: 1px 5px 0 #0004; } }
+  label:active { transform: translateY(1px); box-shadow: 0 0 0 transparent; transition-duration: 0s; }
+  img { display: block; width: 100%; height: auto; background: #ddd; }
+  @media (prefers-reduced-motion: reduce) { label, label:hover, label:active { transition: none; transform: none; } }
+</style>
+<main>
+  <h1>大厅主题对比</h1>
+  <p>选一版看大图。按住选项可以试手感，松开后对勾会留在当前主题上。</p>
+  <fieldset>
+    <legend class="sr">大厅主题</legend>
+    <input class="sr" type="radio" name="theme" id="exhibit" value="A-白色展签.png" checked>
+    <label for="exhibit">A · 白色展签</label>
+    <input class="sr" type="radio" name="theme" id="telemetry" value="B-蓝灰遥测台.png">
+    <label for="telemetry" class="tech">B · 蓝灰遥测台</label>
+    <input class="sr" type="radio" name="theme" id="ticket" value="C-赛事票卡.png">
+    <label for="ticket" class="ticket">C · 赛事票卡</label>
+  </fieldset>
+  <img id="preview" src="A-白色展签.png" width="1672" height="941" alt="A · 白色展签大厅概念图">
+</main>
+<script>
+  const group = document.querySelector('fieldset');
+  const preview = document.getElementById('preview');
+  function showSelection() {
+    const selected = group.querySelector('input:checked');
+    preview.src = selected.value;
+    preview.alt = selected.labels[0].textContent + '大厅概念图';
+  }
+  group.addEventListener('change', showSelection);
+  window.addEventListener('pageshow', showSelection);
+</script>
+</html>
