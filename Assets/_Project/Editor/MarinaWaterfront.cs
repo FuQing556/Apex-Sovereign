@@ -18,7 +18,10 @@ internal sealed class MarinaWaterfront {
     public MarinaWaterfront(MarinaStreets streets,MarinaRiver river,Transform parent,string folder,Material city,Material water){
         this.streets=streets;this.river=river;this.parent=parent;this.folder=folder;this.city=city;this.water=water;
     }
-    void Finish(string name){g.Save(folder,name,parent,city);g=new MarinaGeometry();}
+    void Finish(string name,Material finish=null){g.Save(folder,name,parent,finish?finish:city);g=new MarinaGeometry();}
+    // Architectural storefronts have a dedicated occlusion/illuminated-bay channel.
+    // These free-standing steel, glazing and sail-shaped fins use only their real lamps.
+    Material LandmarkSurface()=>MarinaBayBuilder.MaterialAt("Landmark steel and glazing","Apex/Marina Night",-1);
     void BuildingCollider(Vector3 p,float w,float h,float d,Vector3 forward=default){
         var go=new GameObject("Building footprint");go.transform.SetParent(parent,false);
         go.transform.position=p+up*(h*.5f);
@@ -64,25 +67,65 @@ internal sealed class MarinaWaterfront {
         Finish(name);
     }
     void Flyer(){
-        var basePos=At(1514,664);float radius=73;var hub=basePos+up*85;
-        var sideways=new Vector3(.76f,0,.65f).normalized;var ax=Vector3.Cross(up,sideways);
-        for(int side=-1;side<=1;side+=2){
-            var centre=hub+ax*(side*2.5f);
-            for(int i=0;i<42;i++){
-                float a=i*Mathf.PI/21,b=(i+1)*Mathf.PI/21;
-                Vector3 Ring(float t,float r)=>centre+(sideways*Mathf.Cos(t)+up*Mathf.Sin(t))*r;
-                g.Beam(Ring(a,radius),Ring(b,radius),.75f,i%7==0?Pink:Cyan);
-                g.Beam(Ring(a,radius-3),Ring(b,radius-3),.35f,0x83afb6);
-                g.Beam(Ring(a,radius),Ring(b,radius-3),.24f,0xadc5d2);
-                if(i%2==0){
-                    g.Beam(centre,Ring(a,radius-3),.22f,0x7592a6);
-                    if(side==1)g.Box(Ring(a,radius)+ax*-2.5f-up*2,4.6f,2.7f,5,0xe8c4a0);
+        var basePos=At(1514,664);
+        const float radius=73;
+        var hub=basePos+up*85;
+        var sideways=new Vector3(.76f,0,.65f).normalized;
+        var axis=Vector3.Cross(up,sideways);
+        var lights=new MarinaLandmarkLighting();
+        var blue=MarinaLandmarkLighting.Blue;var rose=MarinaLandmarkLighting.Pink;
+        Vector3 Ring(float turns,float r,float offset){
+            float a=turns*Mathf.PI*2;
+            return hub+axis*offset+(sideways*Mathf.Cos(a)+up*Mathf.Sin(a))*r;
+        }
+        Color Ribbon(float t)=>Color.Lerp(blue,rose,Mathf.SmoothStep(0,1,(Mathf.Sin(t*2*Mathf.PI-.55f)+.35f)*1.45f));
+        for(int face=-1;face<=1;face+=2){
+            float z=face*3.25f;
+            for(int i=0;i<84;i++){
+                float t=i/84f,nt=(i+1)/84f;
+                g.Beam(Ring(t,radius,z),Ring(nt,radius,z),.58f,0x6993b5);
+                g.Beam(Ring(t,radius-3.2f,z),Ring(nt,radius-3.2f,z),.50f,0x858199);
+                g.Beam(Ring(t,radius,z),Ring(nt,radius-3.2f,z),.20f,0xb4b1bd);
+                if(i%3==0){
+                    g.Beam(Ring(t,5,z*.68f),Ring(nt,radius-3.2f,z),.21f,0x7d89a4);
+                    g.Beam(Ring(t,5,-z*.68f),Ring(t,radius-3.2f,z),.15f,0x778f9e);
+                    g.Beam(Ring(t,radius,z),Ring(t,radius,-z),.24f,0x919fb0);
                 }
             }
-            foreach(int foot in new[]{-1,1})g.Beam(basePos+sideways*(foot*32)+ax*(side*14),centre,1.65f,0xa4a9bc);
+            // The rear rim carries only structure. At shallow viewing angles a second
+            // complete high-powered ribbon would obscure the depth of the wheel.
+            if(face>0){
+                lights.Run(112,t=>Ring(t,radius+.15f,z+.44f),Ribbon,.80f,3.3f,true);
+                lights.Run(112,t=>Ring(t,radius-3.18f,z+.42f),t=>Ribbon(t+.49f),.34f,1.08f,true);
+                for(int spoke=0;spoke<4;spoke++){
+                    float t=.065f+spoke*.25f;
+                    lights.Strip(Ring(t,14,z*.73f),Ring(t+1/84f,radius-4,z+.28f),Ribbon(t),.22f,.83f);
+                }
+            }
+            foreach(int foot in new[]{-1,1}){
+                var pad=basePos+sideways*(foot*32)+axis*(face*14);
+                var crown=hub+axis*z;
+                g.Box(pad+up*.94f,5.8f,1.88f,6.2f,0x9c9aab,sideways);
+                g.Beam(pad+up*1.4f,crown,1.65f,0x424a58,8);
+            }
+        }
+        g.Beam(hub-axis*5.5f,hub+axis*5.5f,3.9f,0x7192aa,24);
+        for(int pod=0;pod<28;pod++){
+            float t=pod/28f+.25f;
+            var pin=Ring(t,radius,0);var cabin=pin-up*2.7f;
+            g.Beam(pin,cabin,.24f,0x959ca1,6);
+            g.Box(cabin,6.4f,2.35f,3.15f,0x4a5d76,sideways);
+            g.Box(cabin+up*1.28f,6.72f,.28f,3.34f,0x9ba9bf,sideways);
+            for(int side=-1;side<=1;side+=2){
+                var windows=cabin+axis*(side*3.21f);
+                for(int k=-1;k<=1;k++)
+                    g.Box(windows+up*.09f+sideways*(k*.93f),.08f,1.32f,.83f,k==0?0xe2c28f:0x91c1d7,sideways);
+                lights.Strip(windows-sideways*1.55f+up*1.27f,windows+sideways*1.55f+up*1.27f,Ribbon(t),.21f,1.28f);
+            }
         }
         g.Box(basePos-up*.04f,73,.32f,37,0x747d83,sideways);
-        g.Box(basePos+up*3,64,6,25,Glass);Finish("Singapore Flyer");
+        g.Box(basePos+up*3,64,6,25,0x192330);
+        Finish("Singapore Flyer",LandmarkSurface());lights.Save(folder,parent,true);
     }
     void Hall(Vector3 p,float w,float d,float h,Vector3 f){
         var right=Vector3.Cross(up,f);
@@ -124,22 +167,68 @@ internal sealed class MarinaWaterfront {
         Finish("Padang City Hall and Fullerton");
     }
     void Domes(){
-        foreach(var p in new[]{At(646,617),At(713,603)}){
-            float w=26,d=18,h=20;
-            for(int j=0;j<30;j++){float a=2*Mathf.PI*j/30,b=2*Mathf.PI*(j+1)/30;
-                var v=p+new Vector3(Mathf.Cos(a)*w,0,Mathf.Sin(a)*d);var q=p+new Vector3(Mathf.Cos(b)*w,0,Mathf.Sin(b)*d);
-                g.Quad(v-up*.16f,v+up*3,q+up*3,q-up*.16f,0x76848c);
+        var lights=new MarinaLandmarkLighting();
+        for(int dome=0;dome<2;dome++){
+            var p=dome==0?At(646,617):At(713,603);
+            var primary=dome==0?MarinaLandmarkLighting.Blue:MarinaLandmarkLighting.Pink;
+            var accent=dome==0?MarinaLandmarkLighting.Pink:MarinaLandmarkLighting.Blue;
+            const int slices=36,rows=7;
+            const float w=26,d=18,h=20;
+            // Two local grazers light the shoulders. The bay of glass facing the
+            // road between them and the rear elevation remain in natural shadow.
+            float first=dome==0?.61f:.51f,second=dome==0?.94f:.84f;
+            float Lamp(float turn,float centre){
+                float offset=Mathf.DeltaAngle(turn*360,centre*360)/21;
+                return Mathf.Exp(-offset*offset);
             }
-            Vector3 Shell(int i,int j){
-                float angle=2*Mathf.PI*i/30,lat=Mathf.PI*.5f*j/8;
-                return p+new Vector3(Mathf.Cos(angle)*w*Mathf.Cos(lat),3+h*Mathf.Sin(lat),Mathf.Sin(angle)*d*Mathf.Cos(lat));
+            int Coating(int dark,int lit,float mix){
+                var ink=(Color32)Color.Lerp(MarinaGeometry.Ink(dark),MarinaGeometry.Ink(lit),mix);
+                return ink.r<<16|ink.g<<8|ink.b;
             }
-            for(int i=0;i<30;i++)for(int j=0;j<8;j++){
-                var a=Shell(i,j);var b=Shell(i,j+1);var c=Shell(i+1,j+1);var e=Shell(i+1,j);
-                g.Quad(a,b,c,e,(i+j)%3==0?0x8497a3:0x536372);g.Beam(a,c,.18f,0xd1c29d);
+            Vector3 Shell(float turn,float rise,float shellOffset=0){
+                float angle=2*Mathf.PI*turn,lat=Mathf.PI*.5f*rise;
+                return p+new Vector3(Mathf.Cos(angle)*(w+shellOffset)*Mathf.Cos(lat),
+                    3.7f+(h+shellOffset)*Mathf.Sin(lat),Mathf.Sin(angle)*(d+shellOffset)*Mathf.Cos(lat));
+            }
+            for(int i=0;i<slices;i++){
+                float a=(float)i/slices,b=(i+1f)/slices;
+                var sill=Shell(a,0);var end=Shell(b,0);
+                float graze=Mathf.Max(Lamp((a+b)*.5f,first),Lamp((a+b)*.5f,second));
+                g.Quad(sill-up*3.85f,sill,end,end-up*3.85f,Coating(0x12202a,0x374453,graze));
+                g.Beam(sill-up*3.55f,sill,.18f,Coating(0x26313a,0x64717c,graze));
+                for(int row=0;row<rows;row++){
+                    float low=(float)row/rows,high=(row+1f)/rows;
+                    var foot=Shell(a,low);var left=Shell(a,high);
+                    var right=Shell(b,low);var top=Shell(b,high);
+                    int glass=Coating(0x16212c,0x343d4a,graze*.6f);
+                    if(row+1==rows)g.Triangle(foot,left,right,glass,true);
+                    else g.Quad(foot,left,top,right,glass);
+                    if(row+1==rows)continue;
+                    // The real roof reads as overlapping sun fins. Their shaded side
+                    // and lit edge give the shell depth even between illuminated ribs.
+                    var lip=Shell((a+b)*.5f,low+.037f,1.1f);
+                    float pool=graze*(1-.67f*low);
+                    int facing=Coating(0x35404d,dome==0?0x8098ad:0x9c8299,pool);
+                    int sideFace=Coating(0x2a3440,dome==0?0x536776:0x695763,pool*.68f);
+                    g.Triangle(foot,left,lip,facing,true);
+                    g.Triangle(lip,left,top,sideFace,true);
+                    g.Triangle(lip,top,right,Coating(0x202a34,0x404c58,pool*.25f),true);
+                }
+            }
+            foreach(float source in new[]{first,second}){
+                lights.Run(20,t=>Shell(source+(t-.5f)*.17f,0,.40f),t=>primary,.28f,1.85f);
+                lights.Run(12,t=>Shell(source+(t-.5f)*.105f,.845f,.30f),t=>accent,.16f,.88f);
+                for(int rib=-1;rib<=1;rib+=2){
+                    float azimuth=source+rib*.055f;
+                    var col=rib<0?primary:Color.Lerp(primary,accent,.53f);
+                    lights.Run(18,t=>Shell(azimuth+t*.042f,.035f+t*.805f,1.15f),t=>col,.23f,1.32f);
+                }
+                var fixture=Shell(source,0,.65f);
+                g.Beam(fixture-up*3.15f,fixture-up*2.35f,.36f,0x435467,8);
+                lights.GroundFixture(fixture,dome==1);
             }
         }
-        Finish("Esplanade twin shells");
+        Finish("Esplanade twin shells",LandmarkSurface());lights.Save(folder,parent,false);
     }
     public static void Stand(MarinaGeometry g,Vector3 front,Vector3 forward,float width,int rows){
         int[] clothes={0x425064,0x656682,0x9c7a8b,0x495c65,0xa1a4aa,0x907068,0x496978};

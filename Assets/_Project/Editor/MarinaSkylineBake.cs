@@ -6,7 +6,91 @@ internal static class MarinaSkylineBake {
     static readonly Vector3 up=Vector3.up;
     static readonly int[] views={0,2,5,7,10,13};
     static readonly int[] facades={0x526a76,0x705d60,0x425e6a,0x5c6479,0x856f68,0x40626a};
-    static readonly int[] crowns={0x68e7ff,0xffca80,0xff559a};
+    static readonly int[] crowns={0x68e7ff,0xff559a,0x77e9fc};
+
+    static void CrownLamps(MarinaGeometry g,Vector3 p,Vector3 f,float w,float d,float thickness,int ink){
+        var r=Vector3.Cross(up,f);
+        for(int side=-1;side<=1;side+=2){
+            g.Box(p+f*(side*d*.5f),w,thickness,.17f,ink,f);
+            g.Box(p+r*(side*w*.5f),.17f,thickness,d,ink,f);
+        }
+    }
+    // Keep a few dark roofs between crowns. Cluster aluminium, glazing and
+    // neon in the existing city material rather than issuing a draw per tower.
+    static void SecondaryTowers(List<BoxCollider> candidates,List<Vector3> principal,Transform parent,string path,Material city){
+        var blocks=new Dictionary<Vector2Int,MarinaGeometry>();
+        var placed=new List<Vector3>();
+        foreach(var candidate in candidates){
+            var bounds=candidate.bounds;
+            var centre=bounds.center;
+            float h=candidate.size.y,w=candidate.size.x,d=candidate.size.z;
+            int seed=Mathf.Abs(Mathf.FloorToInt(centre.x*1.61f)+Mathf.FloorToInt(centre.z*3.47f));
+            if(h<51 || seed%5>2 || principal.Exists(p=>(p-centre).sqrMagnitude<80*80)
+                || placed.Exists(p=>(p-centre).sqrMagnitude<70*70))continue;
+            placed.Add(centre);
+            var key=new Vector2Int(Mathf.FloorToInt(centre.x/350),Mathf.FloorToInt(centre.z/350));
+            if(!blocks.TryGetValue(key,out var g)){g=new MarinaGeometry();blocks.Add(key,g);}
+            var p=new Vector3(centre.x,bounds.max.y+.65f,centre.z);
+            var f=candidate.transform.forward;var r=candidate.transform.right;
+            int family=Mathf.Abs(key.x+2*key.y+seed/37)%5;
+            int light=family==0 || family==3?0xff559a:0x68e7ff;
+            int glazing=family==0?0xd675c5:family==1?0x38cdbc:family==2?0x638bfa:family==3?0xa17ae9:0xee955e;
+            int metal=0x39475b;
+            switch(seed%3){
+            case 0:{
+                // A circular viewing gallery stands clear of the rectangular plant floor.
+                float radius=Mathf.Min(w,d)*.39f,y=Mathf.Clamp(h*.09f,6.5f,13.5f);
+                var baseOfRing=p+up*y;var top=baseOfRing+up*2.75f;
+                for(int j=0;j<12;j++){
+                    float a=j*Mathf.PI/6,b=(j+1)*Mathf.PI/6;
+                    var u=(r*Mathf.Cos(a)+f*Mathf.Sin(a))*radius;
+                    var v=(r*Mathf.Cos(b)+f*Mathf.Sin(b))*radius;
+                    g.Quad(baseOfRing+u,top+u,top+v,baseOfRing+v,j%4==0?0x91c1d7:0x506576);
+                    g.Beam(top+u,top+v,.20f,light,6);
+                    g.Beam(p+u*.82f,baseOfRing+u,.19f,metal,5);
+                    g.Triangle(top,top+v,top+u,metal);
+                }break;
+            }
+            case 1:{
+                // A copper-framed sawtooth parapet catches the low skyline silhouette.
+                float cap=Mathf.Clamp(h*.12f,7,18),span=w*.72f,deep=d*.66f;
+                var b=p-r*span*.5f;
+                for(int j=0;j<5;j++){
+                    float k=j*.25f;
+                    var foot=b+r*(span*k);var head=foot+up*(5+cap*(1-k));
+                    g.Box((foot+head)*.5f,1.05f,(head-foot).y,deep,metal,f);
+                    var a=head-f*(deep*.5f+.1f);var v=head+f*(deep*.5f+.1f);
+                    g.Beam(a,v,.18f,light,5);
+                    g.Beam(foot-f*(deep*.5f+.10f),a,.18f,light,5);
+                }break;
+            }
+            default:{
+                // Split lanterns leave an open gap above the plant floor; only
+                // their lateral end is lit so separate buildings keep dark sides.
+                float cap=Mathf.Clamp(h*.115f,7.5f,17);
+                for(int s=-1;s<=1;s+=2){
+                    var e=p+r*(s*w*.29f);
+                    g.Box(e+up*cap*.51f,w*.18f,cap,d*.55f,metal,f);
+                    CrownLamps(g,e+up*cap*1.02f,f,w*.19f,d*.56f,.30f,light);
+                    var leading=e+r*(s*w*.095f)-f*(d*.286f);
+                    g.Beam(leading+up*1.5f,leading+up*cap,.19f,light,6);
+                }
+                g.Box(p+up*cap*.73f,w*.47f,1.3f,d*.25f,0x86949c,f);
+                break;
+            }}
+            var lounge=p-up*Mathf.Clamp(h*.31f,13,35);
+            foreach(int side in new[]{-1,1}){
+                var q=lounge+f*side*(d*.5f+.18f);
+                g.Box(q,w*.85f,2.4f,.42f,metal,f);
+                for(int j=0;j<6;j++){
+                    var pane=q+r*((j-2.5f)*w*.13f)+f*(side*.23f);
+                    g.Box(pane,w*.103f,1.50f,.05f,j==0 || j==5?light:glazing,f);
+                }
+            }
+        }
+        foreach(var pair in blocks)pair.Value.Save(path,$"Skyline lanterns {pair.Key.x} {pair.Key.y}",parent,city);
+        Debug.Log($"Marina skyline: {placed.Count} secondary viewing galleries, sawtooth parapets and split lanterns.");
+    }
 
     static BoxCollider Select(Circuit course,int station,List<BoxCollider> candidates,List<Vector3> selected) {
         var marker=course.gates[station];
@@ -73,7 +157,7 @@ internal static class MarinaSkylineBake {
                 for(int s=-1;s<=1;s+=2) {
                     var q=terrace+r*(s*w*.27f);
                     MarinaCityForms.Shell(windows,q,f,w*.31f,d*.64f,topH,shell,0x737d82,1);
-                    trim.Box(q+up*topH,w*.32f,.34f,d*.65f,halo,f);
+                    CrownLamps(trim,q+up*topH,f,w*.32f,d*.65f,.34f,halo);
                 }
                 trim.Box(terrace+up*topH*.74f,w*.54f,2.8f,d*.28f,0x788a94,f);
             } else if(i%3==1){
@@ -96,12 +180,18 @@ internal static class MarinaSkylineBake {
                     trim.Box(q+up*topH*.22f,.26f,topH*.44f,.8f,0x93a3ae,f);
                 }
                 MarinaCityForms.Shell(windows,lantern,f,w*.84f,d*.69f,topH*.29f,0x51828b,0x566a76,1);
-                trim.Box(lantern+up*topH*.30f,w*.87f,.32f,d*.72f,halo,f);
+                CrownLamps(trim,lantern+up*topH*.30f,f,w*.87f,d*.72f,.32f,halo);
             }
+            // The higher roof marker and sky lobby share one family, connecting
+            // the feature seen in the distance with the lower city when passing.
+            var highCorner=p-r*w*.50f-f*d*.50f;
+            trim.Beam(highCorner+up*(belt+2),highCorner+up*(h-1),.23f,halo,6);
+            CrownLamps(trim,p+up*(belt+1.53f),f,w+.70f,d+.70f,.28f,halo);
             string label="Skyline view "+views[i]+" ";
             trim.Save(path,label+"crown and plant floors",parent,city);
             windows.Save(path,label+"curtain wall and podium",parent,glass);
         }
+        SecondaryTowers(candidates,selected,parent,path,city);
         Debug.Log($"Marina skyline: {selected.Count} towers visible across {views.Length} approach sightlines.");
     }
 }

@@ -6,7 +6,7 @@ internal static class MarinaCityForms {
     static readonly Vector3 up=Vector3.up;
     static readonly int[] plaster={0xbaab92,0xaca49a,0xa8b5ac,0xb79c90,0x919da4};
     static readonly int[] roofs={0x785952,0x8e6c62,0x716366,0x87695d};
-    static readonly int[] glass={0x3f5263,0x4a5c68,0x484e66,0x4a6369};
+    static readonly int[] glass={0x354e82,0x386168,0x5d4971,0x365e61,0x6c4b61};
     static readonly int[] leaves={0x3d6457,0x4d7059,0x537661,0x48665b};
     internal static void Shell(MarinaGeometry g,Vector3 basePos,Vector3 f,float w,float d,float h,int wall,int roof,int style){
         var r=Vector3.Cross(up,f)*w*.5f;var end=f*d*.5f;var y=up*h;

@@ -4,10 +4,14 @@ Shader "Apex/Marina Night" {
         _Artwork ("Architectural or advertising artwork", 2D) = "gray" {}
         _Aggregate ("Asphalt aggregate", 2D) = "gray" {}
         _WearSurvey ("Rubber, repair patches, moisture and sealed joints", 2D) = "gray" {}
+        [NoScaleOffset] _MediaSources ("Visible media facades along the racing line", 2D) = "black" {}
         [Normal] _RoadNormal ("Aggregate normal", 2D) = "bump" {}
         [HideInInspector] _LandingLight ("Ferry landing light", Vector)=(0,0,0,0)
         [HideInInspector] _ChannelLightA ("Inner channel light", Vector)=(0,0,0,0)
         [HideInInspector] _ChannelLightB ("Outer channel light", Vector)=(0,0,0,0)
+        [HideInInspector] _WheelLights ("Observation wheel", Vector)=(0,0,0,0)
+        [HideInInspector] _BlueDome ("West concert hall eaves", Vector)=(0,0,0,0)
+        [HideInInspector] _RoseDome ("East concert hall eaves", Vector)=(0,0,0,0)
     }
     SubShader {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
@@ -27,10 +31,13 @@ Shader "Apex/Marina Night" {
             TEXTURE2D(_Artwork); SAMPLER(sampler_Artwork);
             TEXTURE2D(_Aggregate); SAMPLER(sampler_Aggregate);
             TEXTURE2D(_WearSurvey); SAMPLER(sampler_WearSurvey);
+            TEXTURE2D(_MediaSources);
             TEXTURE2D(_RoadNormal); SAMPLER(sampler_RoadNormal);
             CBUFFER_START(UnityPerMaterial)
             float _Surface;
+            float4 _MediaSources_TexelSize;
             float4 _LandingLight,_ChannelLightA,_ChannelLightB;
+            float4 _WheelLights,_BlueDome,_RoseDome;
             CBUFFER_END
             float4 _MarinaYachtWakeA,_MarinaYachtWakeB;
             float HarbourGlint(float4 source,float3 waterPosition,float3 eye,float3 normal) {
@@ -40,10 +47,44 @@ Shader "Apex/Marina Night" {
                 float nDotH=saturate(dot(normal,halfVector));
                 return source.w*(.22*pow(nDotH,28)+2.4*pow(nDotH,210))/(1+.00078*d2);
             }
+            // Angular footprint of a lit facade reflected in the local wave facet.
+            // Broader than a buoy lamp and fades as its apparent size decreases.
+            float WaterfrontReflection(float4 source,float3 p,float3 reflected,float width,float height) {
+                float3 toSource=source.xyz-p;
+                float d=max(length(toSource),1);
+                float3 toward=toSource/d;
+                float3 horizontal=normalize(float3(toward.z+.00001,0,-toward.x));
+                float3 vertical=cross(toward,horizontal);
+                float2 deviation=float2(dot(reflected,horizontal),dot(reflected,vertical));
+                float2 extent=float2(width,height)/(d+1)+float2(.024,.055);
+                float2 scaled=deviation/extent;
+                return source.w*saturate(dot(toward,reflected))*exp2(-2*dot(scaled,scaled))/(1+.000014*d*d);
+            }
             // Filter each train at its own oblique pixel footprint. Long swells
             // remain visible past the moorings after short wind chop has averaged out.
             float2 WaterSlope(float2 axis,float phase,float steepness){
                 return axis*(steepness*cos(phase)*(1-smoothstep(.72,3.14,fwidth(phase))));
+            }
+            float3 ReflectedMedia(int cell,int row,float3 p,float3 ray,float film){
+                float4 centre=LOAD_TEXTURE2D(_MediaSources,int2(cell,row));
+                if(centre.w<2)return 0;
+                float4 span=LOAD_TEXTURE2D(_MediaSources,int2(cell,row+1));
+                float3 right=float3(span.x,0,span.z),normal=float3(right.z,0,-right.x);
+                float facing=-dot(ray,normal);
+                if(facing<.05)return 0;
+                float travel=dot(p-centre.xyz,normal)/facing;
+                if(travel<=0 || travel>280)return 0;
+                float3 offset=p+ray*travel-centre.xyz;
+                float2 uv=float2(dot(offset,right)/centre.w,offset.y/span.w)+.5;
+                float edge=max(abs(uv.x-.5),abs(uv.y-.5));
+                if(edge>.61)return 0;
+                float4 crop=LOAD_TEXTURE2D(_MediaSources,int2(cell,row+2));
+                float mip=lerp(5.9,3.1,film)+.004*travel;
+                float3 art=SAMPLE_TEXTURE2D_LOD(_Artwork,sampler_Artwork,crop.xy+saturate(uv)*crop.zw,mip).rgb;
+                #if defined(UNITY_COLORSPACE_GAMMA)
+                art=SRGBToLinear(art);
+                #endif
+                return art*span.y*(1-smoothstep(.40,.61,edge))*(1-smoothstep(160,280,travel));
             }
             float YachtWake(float4 yacht,float2 xy){
                 float2 offset=xy-yacht.xy,heading=yacht.zw;
@@ -74,14 +115,22 @@ Shader "Apex/Marina Night" {
                     image=SRGBToLinear(image);
                     #endif
                     float luma=dot(image,float3(.2126,.7152,.0722));
-                    if (_Surface>5.5 && _Surface<6.5) {
+                    if(_Surface>7.5) {
+                        // The display has a dark LED substrate, bright primaries and
+                        // broad midtones. No white pedestal between neighbouring panels.
+                        float peak=max(image.r,max(image.g,image.b));
+                        float emission=1.3+1.35*smoothstep(.11,.75,peak);
+                        col=image*emission+.006*MarinaSpill(p.xz);
+                    } else if (_Surface>5.5 && _Surface<6.5) {
                         // Interiors emit light; dark shutter/door frames keep their painted finish.
-                        col=image*(.45*i.ambient.x+1.36*smoothstep(.08,.7,luma))+.018*MarinaSpill(p.xz)*i.ambient.x;
+                        col=image*(.28*i.ambient.x+1.70*smoothstep(.08,.7,luma))+.028*MarinaSpill(p.xz)*i.ambient.x;
                         col+=float3(.012,.044,.061)*pow(1-saturate(abs(dot(n,eye))),3);
                     } else {
                         float scan=i.uv.y*190;
                         float grille=1-.065*(.5+.5*cos(scan*6.283))*saturate(1-fwidth(scan)*2);
-                        col=image*grille*(1.05+.66*smoothstep(.25,.82,luma))+.002;
+                        float peak=max(image.r,max(image.g,image.b));
+                        float chroma=peak-min(image.r,min(image.g,image.b));
+                        col=image*grille*(.87+1.24*smoothstep(.17,.80,peak)+2.1*smoothstep(.14,.68,chroma))+.001;
                     }
                 } else if (_Surface<1.5 && _Surface>.5) {
                     float2 xy=p.xz;
@@ -94,25 +143,31 @@ Shader "Apex/Marina Night" {
                     #endif
                     float aggregate=dot(chippings,float3(.2126,.7152,.0722));
                     float2 grit=UnpackNormal(SAMPLE_TEXTURE2D(_RoadNormal,sampler_RoadNormal,tex)).xy;
-                    float waterFilm=smoothstep(.31,.73,wet);
+                    float waterFilm=smoothstep(.12,.66,wet);
                     // Polished binder smooths microrelief. The survey puts new aggregate and
                     // bitumen seams in repaired parcels without additional geometry or draw calls.
                     grit*=1-.52*rubber-.24*repair;
                     float3 spill=MarinaSpill(xy);
                     float3 coarse=float3(.027,.033,.040)+chippings*float3(.74,.79,.85);
                     float3 fresh=float3(.015,.020,.027)+chippings*.34;
-                    float3 base=lerp(coarse,fresh,repair)*(1-.52*waterFilm)*(1-.31*rubber)*(1-.45*tar);
+                    float3 base=lerp(coarse,fresh,repair)*(.58-.42*waterFilm)*(1-.31*rubber)*(1-.45*tar);
                     // Shadow map occludes direct light at contact even under the unlit emissive scenery.
                     float sun=GetMainLight(TransformWorldToShadowCoord(p)).shadowAttenuation;
-                    col=base*((float3(.37,.43,.58)+spill*(.8+.5*sun))*(.54+.46*sun)+ApexHeadlight(p,n));
+                    col=base*((float3(.055,.071,.107)+spill*(.53+.27*sun))*(.54+.46*sun)+ApexHeadlight(p,n));
                     float3 tangent=normalize(float3(ddy(i.uv.x)*ddx(p.x)-ddx(i.uv.x)*ddy(p.x),0,ddy(i.uv.x)*ddx(p.z)-ddx(i.uv.x)*ddy(p.z))+float3(.000001,0,0));
                     float3 lens=normalize(eye+float3(grit.x,0,grit.y)*lerp(.16,.04,waterFilm));
                     float fres=pow(1-saturate(eye.y),3);
                     float relief=lerp(.14,.035,waterFilm);
                     float3 coatNormal=normalize(float3(grit.x*relief,1,grit.y*relief));
                     float roughness=clamp(.50-.34*waterFilm-.065*repair-.06*tar,.09,.54);
-                    float3 skyline=GlossyEnvironmentReflection(reflect(-eye,coatNormal),p,roughness,1,GetNormalizedScreenSpaceUV(i.clip));
-                    col+=skyline*(.03+.57*fres)*lerp(.12,1,waterFilm);
+                    float3 reflected=reflect(-eye,coatNormal);
+                    float3 skyline=GlossyEnvironmentReflection(reflected,p,roughness,1,GetNormalizedScreenSpaceUV(i.clip));
+                    col+=skyline*(.034+.82*fres)*lerp(.10,1,waterFilm);
+                    if(waterFilm>.035 && _MediaSources_TexelSize.z>4){
+                        int cell=min((int)(i.uv.y/4450.0*_MediaSources_TexelSize.z),(int)_MediaSources_TexelSize.z-1);
+                        float3 signage=ReflectedMedia(cell,0,p,reflected,waterFilm)+ReflectedMedia(cell,3,p,reflected,waterFilm);
+                        col+=signage*(.18+1.05*fres)*waterFilm*waterFilm;
+                    }
                     if(_MarinaLampCount>0) {
                         int id=(int)floor(i.uv.y/32);
                         float3 sheen=0;
@@ -150,19 +205,23 @@ Shader "Apex/Marina Night" {
                     col+=float3(1,.55,.19)*HarbourGlint(_LandingLight,p,eye,wn)
                         +float3(.06,.88,.81)*HarbourGlint(_ChannelLightA,p,eye,wn)
                         +float3(1,.12,.18)*HarbourGlint(_ChannelLightB,p,eye,wn);
+                    col+=fres*(float3(.036,.41,.81)*WaterfrontReflection(_WheelLights,p,refl,39,63)
+                        +float3(.03,.52,.91)*WaterfrontReflection(_BlueDome,p,refl,19,5)
+                        +float3(.88,.046,.32)*WaterfrontReflection(_RoseDome,p,refl,19,5));
                     float wake=YachtWake(_MarinaYachtWakeA,xy)+YachtWake(_MarinaYachtWakeB,xy);
                     col+=float3(.048,.102,.118)*wake*(.36+.64*tide);
                 } else {
                     float3 spill=MarinaSpill(p.xz)*exp(-max(0,p.y-4)*.045);
                     float orient=.58+.36*saturate(dot(n,normalize(float3(-.45,.7,.52))));
-                    col*=orient*(float3(.29,.36,.50)+spill*.7)*i.ambient.x+ApexHeadlight(p,n)+float3(1,.61,.29)*i.ambient.y;
+                    col*=orient*(float3(.044,.061,.095)+spill*.60)*i.ambient.x+ApexHeadlight(p,n)+float3(1,.61,.29)*i.ambient.y;
                     if(_Surface>4.5) {
                         float2 grid=p.xz/3.2;
                         float2 joint=abs(frac(grid+.5)-.5)/max(fwidth(grid),.001);
                         col*=1-.18*saturate(1-min(joint.x,joint.y));
                     }
                     float emission=i.ink.a*smoothstep(.63,.97,max(i.ink.r,max(i.ink.g,i.ink.b)));
-                    col+=MarinaLinear(i.ink.rgb)*emission*2.1;
+                    float chroma=max(i.ink.r,max(i.ink.g,i.ink.b))-min(i.ink.r,min(i.ink.g,i.ink.b));
+                    col+=MarinaLinear(i.ink.rgb)*emission*(2.1+2.7*smoothstep(.33,.62,chroma));
                 }
                 return MarinaOutput(col,p);
             }

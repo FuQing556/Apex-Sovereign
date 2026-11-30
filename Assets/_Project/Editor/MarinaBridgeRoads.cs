@@ -49,10 +49,10 @@ internal static class MarinaBridgeRoads {
         foreach(int end in new[]{-1,1})
             deck.Box(Point(end*(half-1.3f),0,-2.7f),edge*2+1.2f,5.2f,4,0x858582,f);
 
-        deck.Save(folder,"River bridge decks and approach roads",parent,city,true);
+        var abutments=deck.Save(folder,"River bridge decks and approach roads",parent,city,true).GetComponent<MeshFilter>().sharedMesh;
         walks.Save(folder,"River bridge footways",parent,city,true);
         rails.Save(folder,"River crossing kerbs and parapets",parent,city);
-        MarinaBridgeSteel.Build(map,river,folder,parent,city);
+        MarinaBridgeSteel.Build(map,river,folder,parent,abutments);
     }
 }
 }

@@ -40,11 +40,14 @@ public static class MarinaNightLightingBake {
         fronts.Save(folder,district,city,glass,shop,blade,orange);
         AddPitFrontage(course,district,city,primary,orange,fronts.emitters);
         MarinaSkylineBake.Build(course,district,folder,city,glass);
+        var media=Artwork("Harbour media festival",8,"Festival media facades");
+        MarinaMediaFacades.Install(course,district,folder,glass,city,media,asphalt,fronts.emitters);
         // Both banks of large screens were already part of the circuit and have a quad per display.
         foreach(var filter in course.GetComponentsInChildren<MeshFilter>()) {
             if(filter.name!="Animated blue advertising screens" && filter.name!="Race broadcast - LED walls")continue;
             bool warm=filter.name.StartsWith("Race broadcast",StringComparison.Ordinal);
-            filter.GetComponent<MeshRenderer>().sharedMaterial=warm?orange:primary;
+            filter.GetComponent<MeshRenderer>().sharedMaterial=warm?orange:media;
+            if(!warm)MarinaMediaFacades.Broadcast(filter.sharedMesh);
             var vertices=filter.sharedMesh.vertices;
             for(int v=0;v+3<vertices.Length;v+=4){
                 var centre=filter.transform.TransformPoint((vertices[v]+vertices[v+2])*.5f);
@@ -54,16 +57,53 @@ public static class MarinaNightLightingBake {
         var receiver=course.transform.Find("Grand Prix asphalt").GetComponent<MeshRenderer>();
         receiver.receiveShadows=true;
         var fill=course.transform.Find("Cool night fill").GetComponent<Light>();
-        fill.color=new Color(.68f,.78f,1); fill.intensity=.53f;
+        fill.color=new Color(.63f,.74f,1); fill.intensity=.35f;
         fill.shadows=LightShadows.Soft;fill.shadowStrength=.82f;
         RenderSettings.ambientMode=AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor=new Color(.26f,.34f,.49f);
-        RenderSettings.ambientEquatorColor=new Color(.18f,.21f,.32f);
-        RenderSettings.ambientGroundColor=new Color(.09f,.12f,.17f);
+        RenderSettings.ambientSkyColor=new Color(.19f,.255f,.39f);
+        RenderSettings.ambientEquatorColor=new Color(.105f,.14f,.225f);
+        RenderSettings.ambientGroundColor=new Color(.040f,.059f,.103f);
+        var sky=RenderSettings.skybox;
+        sky.SetTexture("_CloudDecks",Source(folder+"/Harbour cloud decks.png"));EditorUtility.SetDirty(sky);
         var floods=course.GetComponent<MarinaFloodlights>();
+        InstallPromenadeLights(course,district,city,fronts.emitters,floods.fixtures);
+        MarinaAtmosphereBake.Install(course,floods,district,city,folder);
+        MarinaLandmarkLighting.AddGroundSources(course,fronts.emitters);
         floods.signs=fronts.emitters.ToArray(); BakeField(floods);floods.BindLighting();
         EditorUtility.SetDirty(floods);
         CircuitReflectionBake.Install(course,false,"MarinaBay");
+    }
+    static void InstallPromenadeLights(Circuit course,Transform district,Material city,List<Vector4> sources,Vector3[] poles) {
+        var fittings=new MarinaGeometry();
+        var streets=new MarinaStreets();
+        var line=course.mapCenterline;
+        for(int i=0;i<poles.Length;i++){
+            int station=MarinaStreets.Nearest(line,poles[i]);
+            bool market=station>=390 && station<=745;
+            bool promenade=station>=1140 && station<=1410;
+            if(!market && !promenade)continue;
+            var forward=MarinaStreets.Forward(line,station);
+            var outward=Vector3.Cross(Vector3.up,forward);
+            float side=Mathf.Sign(Vector3.Dot(poles[i]-line[station],outward));
+            // Leave the seaward side open. On the commercial street the two banks
+            // pick up different colours from the venues further along the block.
+            if(promenade && side>0 || market && i%5==0)continue;
+            outward*=side;
+            var pole=line[station]+outward*(streets.Width(line[station])*.5f+1);
+            var centre=pole+forward*.24f+Vector3.up*5.3f;
+            bool rose=promenade?i%8<4:side<0;
+            int family=rose?4:3,colour=rose?0xff559a:0x68e7ff;
+            if(market && station>570 && station<670){family=rose?7:6;colour=rose?0xa17ae9:0x38cdbc;}
+            fittings.Box(centre,.42f,3.5f,.36f,0x293342,forward);
+            for(int end=-1;end<=1;end+=2){
+                var socket=centre+Vector3.up*(end*1.62f);
+                fittings.Beam(socket-outward*.24f,socket+outward*.24f,.13f,0x657486);
+            }
+            fittings.Box(centre-outward*.22f,.085f,2.98f,.27f,colour,forward);
+            fittings.Box(centre-forward*.20f-outward*.085f,.18f,2.98f,.06f,colour,forward);
+            sources.Add(new Vector4(centre.x,centre.y,centre.z,family));
+        }
+        fittings.Save(Folder,"Festival promenade mast luminaires",district,city);
     }
     static void AddPitFrontage(Circuit course,Transform root,Material city,Material blue,Material red,List<Vector4> sources) {
         var structure=new MarinaGeometry();var cold=new MarinaGeometry();var warm=new MarinaGeometry();
@@ -101,7 +141,7 @@ public static class MarinaNightLightingBake {
         cold.Save(Folder,"Pit waterfront night festival screens",root,blue);
         warm.Save(Folder,"Pit Nightshift campaign screens",root,red);
     }
-    static Texture2D AssetTexture(string title,int w,int h,TextureFormat format,Color[] pixels,FilterMode filter) {
+    internal static Texture2D AssetTexture(string title,int w,int h,TextureFormat format,Color[] pixels,FilterMode filter) {
         string path=Folder+"/"+title+".asset";
         var t=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         bool create=!t;
@@ -114,9 +154,12 @@ public static class MarinaNightLightingBake {
     static Color Spectrum(int code) {
         switch(code) {
         case 2:return new Color(1,.66f,.36f);
-        case 3:return new Color(.015f,.84f,1);
-        case 4:return new Color(1,.045f,.31f);
+        case 3:case 11:return new Color(.015f,.84f,1);
+        case 4:case 12:return new Color(1,.045f,.31f);
         case 5:return new Color(1,.32f,.055f);
+        case 6:return new Color(.013f,1,.48f);
+        case 7:return new Color(.41f,.075f,1);
+        case 8:return new Color(.037f,.31f,1);
         default:return new Color(.67f,.83f,1);
         }
     }
@@ -130,8 +173,14 @@ public static class MarinaNightLightingBake {
             float nearest=float.MaxValue,second=float.MaxValue;int a=-1,b=-1;
             for(int j=0;j<rig.signs.Length;j++){
                 float sq=(p-(Vector3)rig.signs[j]).sqrMagnitude;
-                if(sq<nearest){second=nearest;b=a;nearest=sq;a=j;}
-                else if(sq<second){second=sq;b=j;}
+                if(sq<nearest){nearest=sq;a=j;}
+            }
+            // Adjacent modules on one shop sign describe one source in a wet-road reflection.
+            // Give the other lookup a different visible fixture whenever one is nearby.
+            if(a>=0)for(int j=0;j<rig.signs.Length;j++){
+                if(((Vector3)rig.signs[a]-(Vector3)rig.signs[j]).sqrMagnitude<12*12)continue;
+                float sq=(p-(Vector3)rig.signs[j]).sqrMagnitude;
+                if(sq<second){second=sq;b=j;}
             }
             if(a>=0)table[lutWidth+i]=(Color)rig.signs[a];
             if(b>=0)table[2*lutWidth+i]=(Color)rig.signs[b];
@@ -157,9 +206,21 @@ public static class MarinaNightLightingBake {
                 }
             }
         }
-        for(int i=0;i<lamps.Length;i++)Splat(lamps[i],i%9<3?2:1,48,1.48f);
-        foreach(var sign in rig.signs)Splat((Vector3)sign,(int)sign.w,48,1.92f);
-        rig.irradiance=AssetTexture("Marina practical light field",width,height,TextureFormat.RGBA32,pixels,FilterMode.Bilinear);
+        for(int i=0;i<lamps.Length;i++)Splat(lamps[i],i%9<3?2:1,28,1.04f);
+        foreach(var sign in rig.signs){
+            int family=Mathf.RoundToInt(sign.w);
+            // Bridge projectors point into the truss. Only scattered light reaches the deck.
+            if(family==11 || family==12){Splat((Vector3)sign,family,24,.76f);continue;}
+            bool neon=family==3 || family==4 || family>=6;
+            // A shop window or a low bollard lights its own pavement. The higher
+            // billboards reach further across the carriageway.
+            float elevation=Mathf.InverseLerp(4,15,sign.y);
+            float reach=neon?Mathf.Lerp(17,34,elevation):Mathf.Lerp(15,29,elevation);
+            float power=neon?Mathf.Lerp(1.40f,2.15f,elevation):Mathf.Lerp(1.0f,1.65f,elevation);
+            Splat((Vector3)sign,family,reach,power);
+        }
+        // HDR preserves the hue where several illuminated storefronts overlap.
+        rig.irradiance=AssetTexture("Marina practical light field",width,height,TextureFormat.RGBAHalf,pixels,FilterMode.Bilinear);
         rig.fieldUV=new Vector4(origin.x,origin.z,1/(width*metres),1/(height*metres));
     }
     [MenuItem("Apex/Maps/Refresh Marina night architecture and lighting")]

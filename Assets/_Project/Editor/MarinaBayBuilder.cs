@@ -207,11 +207,22 @@ public static class MarinaBayBuilder {
         var profile=AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
         if(!profile){
             profile=ScriptableObject.CreateInstance<VolumeProfile>();AssetDatabase.CreateAsset(profile,path);
-            var bloom=profile.Add<Bloom>(true);
-            bloom.threshold.Override(1.08f);bloom.intensity.Override(.19f);
-            bloom.scatter.Override(.55f);bloom.clamp.Override(8f);
-            AssetDatabase.AddObjectToAsset(bloom,profile);EditorUtility.SetDirty(profile);
         }
+        if(!profile.TryGet<Bloom>(out var bloom)){
+            bloom=profile.Add<Bloom>(true);AssetDatabase.AddObjectToAsset(bloom,profile);
+        }
+        bloom.threshold.Override(1.02f);bloom.intensity.Override(.52f);
+        bloom.scatter.Override(.76f);bloom.clamp.Override(16f);
+        bloom.highQualityFiltering.Override(true);bloom.maxIterations.Override(6);
+        if(!profile.TryGet<Tonemapping>(out var tone)){
+            tone=profile.Add<Tonemapping>(false);AssetDatabase.AddObjectToAsset(tone,profile);
+        }
+        tone.mode.Override(TonemappingMode.Neutral);
+        if(!profile.TryGet<ColorAdjustments>(out var grade)){
+            grade=profile.Add<ColorAdjustments>(false);AssetDatabase.AddObjectToAsset(grade,profile);
+        }
+        grade.postExposure.Override(-.28f);grade.contrast.Override(13f);
+        EditorUtility.SetDirty(bloom);EditorUtility.SetDirty(tone);EditorUtility.SetDirty(grade);EditorUtility.SetDirty(profile);
         var volume=Node("Night exposure",course.transform).gameObject.AddComponent<Volume>();volume.isGlobal=true;volume.sharedProfile=profile;
     }
     static void Register(){

@@ -50,7 +50,7 @@ Shader "Apex/Marina Precast Barrier" {
                     step(.5,frac(panel*.25+.11))*saturate(.10/aa);
                 float3 head=ApexHeadlight(i.p,normalize(i.n));
                 float3 spill=MarinaSpill(i.p.xz);
-                float3 colour=albedo*(float3(.25,.31,.43)+spill*.73+head)*(1-.16*(1-h)*face);
+                float3 colour=albedo*(float3(.054,.073,.108)+spill*.58+head)*(1-.16*(1-h)*face);
                 colour=lerp(colour,float3(.57,.25,.053)*(.48+spill+head*.81),marker*.82);
                 return MarinaOutput(colour,i.p);
             }

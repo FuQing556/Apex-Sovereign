@@ -274,6 +274,9 @@ internal sealed class MarinaHarbour {
         LightPosition("_LandingLight",PassengerLanding(boats));
         LightPosition("_ChannelLightA",ChannelBeacon(boats,1178,54,false));
         LightPosition("_ChannelLightB",ChannelBeacon(boats,1300,87,true));
+        LightPosition("_WheelLights",streets.At(1514,664)+up*85);
+        LightPosition("_BlueDome",streets.At(646,617)+new Vector3(0,5,-18));
+        LightPosition("_RoseDome",streets.At(713,603)+new Vector3(0,5,-18));
         RacingYacht("Harbour - Ivory cutter",949,42,14,0,0x315b76,0xb65b46);
         RacingYacht("Harbour - Bluewater sloop",1190,49,17.2f,1,0xced3c7,0x527e99);
         EditorUtility.SetDirty(water);

@@ -1,4 +1,5 @@
 Shader "Apex/Marina Sky" {
+    Properties { [NoScaleOffset] _CloudDecks("Harbour cloud density, shadow and cirrus", 2D) = "gray" {} }
     SubShader {
         Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" }
         Cull Off ZWrite Off
@@ -9,6 +10,7 @@ Shader "Apex/Marina Sky" {
             #pragma target 3.5
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "MarinaLighting.hlsl"
+            TEXTURE2D(_CloudDecks); SAMPLER(sampler_CloudDecks);
             struct In {float4 vertex:POSITION;};
             struct Out {float4 clip:SV_POSITION;float3 dir:TEXCOORD0;};
             Out Vert(In v){Out o;o.clip=TransformObjectToHClip(v.vertex.xyz);o.dir=v.vertex.xyz;return o;}
@@ -17,22 +19,30 @@ Shader "Apex/Marina Sky" {
                 float alt=max(d.y,0);
                 float3 moonDir=normalize(float3(-.50,.32,-.70));
                 float moonDistance=distance(d,moonDir);
-                float3 zenith=float3(.0041,.009,.029);
-                float3 horizon=float3(.022,.036,.077);
-                float3 base=lerp(horizon,zenith,smoothstep(.015,.65,alt));
-                float2 plane=d.xz/(alt+.24);
-                float2 drift=float2(_Time.y*.00075,0);
-                float2 uv=plane*1.52+drift;
-                float density=.56*MarinaNoise(uv)+.28*MarinaNoise(uv*2.13+11.7)+.16*MarinaNoise(uv*4.33+29);
-                float cloud=smoothstep(.38,.68,density)*smoothstep(-.04,.12,alt);
-                float city=exp(-alt*5.6);
-                float warm=pow(saturate(dot(d.xz,normalize(float2(.89,-.44)))),4);
-                float3 cityLight=lerp(float3(.016,.065,.085),float3(.13,.046,.04),warm);
-                float3 cloudLight=float3(.013,.023,.047)+cityLight*city;
-                cloudLight+=float3(.060,.085,.12)*exp(-moonDistance*5);
-                base=lerp(base,cloudLight,cloud*.84);
-                float moon=(1-smoothstep(.009,.011,moonDistance))*(1-cloud*.92);
-                base+=float3(.93,1.02,1.09)*moon+float3(.045,.069,.103)*exp(-moonDistance*22)*(1-cloud*.58);
+                float horizon=exp(-alt*7);
+                float3 base=lerp(float3(.00065,.0012,.0043),float3(.004,.0085,.020),horizon);
+                // The two event precincts have visible pools under low cloud;
+                // beyond their azimuths the cloud bank is lit by the moon.
+                float pink=pow(saturate(dot(d.xz,normalize(float2(.80,-.60)))),19);
+                float blue=pow(saturate(dot(d.xz,normalize(float2(-.78,.63)))),10);
+                float violet=pow(saturate(dot(d.xz,normalize(float2(-.24,-.97)))),15);
+                float3 city=pink*float3(.19,.013,.078)+blue*float3(.010,.042,.135)
+                           +violet*float3(.035,.012,.058);
+                base+=city*exp(-alt*17)*.082;
+                float2 wind=float2(.00016,-.00005)*_Time.y;
+                float2 sheet=d.xz/(alt+.23);
+                float cirrus=SAMPLE_TEXTURE2D(_CloudDecks,sampler_CloudDecks,sheet*.17-wind*.39+float2(.32,.43)).b;
+                base+=smoothstep(.43,.80,cirrus)*smoothstep(.015,.22,alt)*float3(.0025,.0043,.010);
+                float2 uv=sheet*.24+wind+float2(.64,.27);
+                float2 field=SAMPLE_TEXTURE2D(_CloudDecks,sampler_CloudDecks,uv).rg;
+                float cover=smoothstep(.33,.62,field.x)*smoothstep(-.055,.05,d.y);
+                float litEdge=saturate(.28+(field.x-field.y)*2.5);
+                float rim=smoothstep(.33,.47,field.x)*(1-smoothstep(.49,.65,field.x));
+                float3 underside=float3(.0022,.0038,.0098)+city*exp(-alt*10)*(.026+rim*.69);
+                float3 moonlight=float3(.022,.034,.061)*(.33+exp(-moonDistance*2.8));
+                base=lerp(base,underside+moonlight*litEdge,cover);
+                float moon=(1-smoothstep(.007,.009,moonDistance))*(1-cover*.98);
+                base+=float3(.97,1.08,1.22)*moon+float3(.030,.048,.088)*exp(-moonDistance*21)*(1-cover*.72);
                 #if defined(UNITY_COLORSPACE_GAMMA)
                 base=LinearToSRGB(base);
                 #endif

@@ -6,7 +6,7 @@ namespace Apex {
 [ExecuteAlways]
 public sealed class MarinaFloodlights : MonoBehaviour {
     public Vector3[] fixtures;
-    // xyz in track coordinates, w = colour family (3 turquoise, 4 crimson, 5 amber).
+    // xyz in track coordinates; w selects the same spectrum as the street light field.
     public Vector4[] signs;
     public Texture2D irradiance;
     public Texture2D positions;
@@ -39,9 +39,12 @@ public sealed class MarinaFloodlights : MonoBehaviour {
     static Color LightColour(int code) {
         switch (code) {
         case 2: return new Color(1,.83f,.63f);
-        case 3: return new Color(.17f,.9f,1);
-        case 4: return new Color(1,.24f,.53f);
+        case 3:case 11: return new Color(.17f,.9f,1);
+        case 4:case 12: return new Color(1,.24f,.53f);
         case 5: return new Color(1,.6f,.28f);
+        case 6: return new Color(.12f,1,.71f);
+        case 7: return new Color(.67f,.3f,1);
+        case 8: return new Color(.21f,.58f,1);
         default: return new Color(.83f,.92f,1);
         }
     }
@@ -80,7 +83,7 @@ public sealed class MarinaFloodlights : MonoBehaviour {
             accent.transform.position=(Vector3)signs[nearest];
             accent.color=LightColour(Mathf.RoundToInt(signs[nearest].w));
             accent.range=32;
-            accent.intensity=24;
+            accent.intensity=signs[nearest].w>=11?8:24;
         }
     }
 

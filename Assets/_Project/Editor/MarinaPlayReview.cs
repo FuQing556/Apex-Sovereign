@@ -116,6 +116,8 @@ public static class MarinaPlayReview {
         try{
             if(Wall>650)throw new TimeoutException("Editor Play review exceeded its wall-clock limit.");
             if(!EditorApplication.isPlaying)return;
+            // An offline server reconnect can restore the normal focus policy during a review.
+            if(started && !Application.runInBackground)Application.runInBackground=true;
             EditorApplication.QueuePlayerLoopUpdate();if(gameView)gameView.Repaint();
             if(!session)session=Object.FindAnyObjectByType<RaceSession>();
             if(!session)return;
@@ -160,7 +162,9 @@ public static class MarinaPlayReview {
                     new(1023,"06-Bridge-exit"),new(sampleAtGate(7),"07-Night-market"),new(1198,"09-Riverbank"),
                     new(1216,"10-Waterfront-turn"),new(1250,"11-Seafront"),
                     new(495,"12-Shophouses"),new(1298,"13-Port-service"),new(1184,"14-Passenger-landing"),
-                    new(1284,"15-Harbour-sails"),new(1448,"16-Quay-exit")};
+                    new(1284,"15-Harbour-sails"),new(1448,"16-Quay-exit"),
+                    new(1072,"17-Concert-halls"),new(1376,"18-Observation-wheel"),
+                    new(1084,"19-Twin-shells"),new(980,"20-Bridge-lights")};
                 stations.Sort((a,b)=>a.index.CompareTo(b.index));
             }
             int sample=MarinaBayCheck.CurrentSample;

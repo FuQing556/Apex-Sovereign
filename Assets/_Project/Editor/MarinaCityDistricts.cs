@@ -72,7 +72,7 @@ internal sealed class MarinaCityDistricts {
             if(z<north)Road(p,Node(x,z+1),x%5==0?18:11,x%5==0,true,true);
         }
     }
-    bool Place(Vector3 p,Vector3 f,float w,float d,float h,Use use,bool shopfront=false,float footway=0,bool nearHighStreet=false){
+    bool Place(Vector3 p,Vector3 f,float w,float d,float h,Use use,int station=-1,int side=0,float footway=0){
         if(!sites.Take(p-f*(footway*.5f),f,w+1.5f,d+1.5f+footway,
             MarinaCitySites.All,MarinaCitySites.Building,footway>0))return false;
         p.y=MarinaRiver.LandY+.012f;
@@ -81,7 +81,7 @@ internal sealed class MarinaCityDistricts {
             h=Mathf.Min(h,Mathf.Min(w*.69f,d*.54f)*slenderness);
         }
         int seed=random.Next(32768);
-        if(shopfront)nightFronts.Draw(use,p,f,w,d,h,seed,footway,nearHighStreet || footway>0);
+        if(station>=0)nightFronts.Add(use,p,f,w,d,h,seed,station,side,footway);
         else MarinaCityForms.Draw(Tile(p),use,p,f,w,d,h,seed);
         uses[(int)use]++;
         return true;
@@ -97,7 +97,7 @@ internal sealed class MarinaCityDistricts {
             float setback=6.8f+row*2.6f;
             foreach(var plot in StreetPlots){
                 var p=centre+away*(halfRoad+setback+plot.depth*.5f)+along*plot.offset;
-                if(!Place(p,away,plot.width,plot.depth,height,use,true,plot.footway))continue;
+                if(!Place(p,away,plot.width,plot.depth,height,use,station,side,plot.footway))continue;
                 closeFronts++;return true;
             }
         }
@@ -173,7 +173,7 @@ internal sealed class MarinaCityDistricts {
                 for(int k=0;k<6;k++){
                     float d=k%2==0?19:14,w=k%2==0?31:20;
                     var p=centre+away*(map.Width(centre)*.5f+9+d*.5f+10*k)+f*(k%2==0?-3:7);
-                    if(Place(p,away,w,d,h,use,true,nearHighStreet:i>=FirstStreet && i<=LastStreet)){frontage++;break;}
+                    if(Place(p,away,w,d,h,use,i,side)){frontage++;break;}
                 }
             }
         }

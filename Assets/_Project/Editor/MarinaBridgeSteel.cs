@@ -9,7 +9,8 @@ internal sealed class MarinaBridgeSteel {
     const float TieHeight=1.14f;
     const int Web=0x919fa1, Flange=0xd6d1be, Gusset=0xb3ae99, Rivet=0xd1c7ad;
     readonly MarinaGeometry steel=new();
-    readonly List<Vector3> lights=new();
+    readonly List<(Vector3 position,Vector3 aim,Color colour,bool pier)> lights=new();
+    readonly MarinaLandmarkLighting festival=new();
     readonly Vector3 origin,forward,side;
     readonly float ribOffset,halfSpan;
 
@@ -90,13 +91,45 @@ internal sealed class MarinaBridgeSteel {
             Head(Offset(j*.20f,-.54f),skin,sign,.051f,Rivet);
         }
     }
-    void WashFixture(float s,float x,int sign) {
-        var foot=new Vector2(s,1.62f);
-        steel.Box(P(foot,x-sign*.32f),.28f,.16f,.63f,0x485057,forward);
-        steel.Box(P(foot+Vector2.up*.15f,x-sign*.51f),.26f,.22f,.66f,0x313e43,forward);
-        var glass=foot+Vector2.up*.27f;
-        steel.Box(P(glass,x-sign*.52f),.16f,.025f,.54f,0xffca80,forward);
-        lights.Add(P(glass,x-sign*.52f));
+    static readonly Color ice=new Color32(54,200,255,255),violet=new Color32(160,73,255,255),
+        rose=new Color32(255,63,150,255),white=new Color32(255,224,182,255);
+    Color SpanColour(float s,int sign){
+        float t=Mathf.Clamp01((s/halfSpan+1)*.5f+sign*.025f);
+        return t<=.5f?Color.Lerp(ice,violet,Mathf.SmoothStep(0,1,t*2)):
+            Color.Lerp(violet,rose,Mathf.SmoothStep(0,1,t*2-1));
+    }
+    void WashFixture(float s,float x,int sign){
+        var foot=new Vector2(s,1.30f);
+        steel.Box(P(foot,x-sign*.67f),.29f,.16f,.86f,0x485057,forward);
+        steel.Box(P(foot+Vector2.up*.13f,x-sign*.73f),.39f,.20f,.87f,0x313e43,forward);
+        var source=P(foot+Vector2.up*.235f,x-sign*.75f);
+        var colour=SpanColour(s,sign);
+        lights.Add((source,(Vector3.up+side*(sign*.16f)).normalized,colour.linear,false));
+        festival.Strip(source-forward*.36f,source+forward*.36f,colour,.108f,2.65f);
+        festival.GroundFixture(source,s>0);
+    }
+    void Fascia(float x,int sign){
+        // The two outside galleries wash the masonry below deck and its face
+        // towards the river. The upper arch line remains warm at its panel joints.
+        for(int end=-1;end<=1;end+=2){
+            float s=end*(halfSpan+.7f);
+            var colour=SpanColour(s,sign);
+            var underside=P(new Vector2(s,-.65f),x+sign*.78f);
+            lights.Add((underside,(Vector3.down+forward*(end*.24f)).normalized,colour.linear,true));
+            festival.Strip(underside-forward*1.3f,underside+forward*1.3f,colour,.20f,2.55f);
+        }
+        Vector3 CrownEdge(float t){
+            float k=t*Bays;int i=Mathf.Min(Mathf.FloorToInt(k),Bays-1);
+            var c=Vector2.Lerp(Crown(i),Crown(i+1),k-i);
+            return P(c-Vector2.up*.39f,x-sign*.39f);
+        }
+        festival.Run(Bays,CrownEdge,t=>SpanColour(Mathf.Lerp(-halfSpan,halfSpan,t),sign),.135f,1.55f);
+        for(int j=0;j<4;j++){
+            // Grazing the inside lip reveals the riveted pale flange between the linear washers.
+            var terminal=Crown(3+6*j);
+            var marker=P(terminal+Vector2.up*.37f,x-sign*.39f);
+            festival.Strip(marker-forward*.64f,marker+forward*.64f,white,.12f,1.85f);
+        }
     }
     void Rib(int sign) {
         float x=sign*ribOffset;
@@ -114,7 +147,7 @@ internal sealed class MarinaBridgeSteel {
                 Girder(foot,middle,x,.34f,.43f,.13f,.074f,Web,Flange);
                 Girder(middle,c,x,.34f,.43f,.13f,.074f,Web,Flange);
             }
-            if(k%4==2)WashFixture(c.x,x,sign);
+            if(k%2==1)WashFixture(c.x,x,sign);
             if(k==Bays)continue;
             var next=Crown(k+1);
             var normal=(next-c).normalized;
@@ -124,37 +157,79 @@ internal sealed class MarinaBridgeSteel {
             else Strip(foot,next,x,.23f,.34f,0xb4c0be);
         }
     }
-    void BakeWash(Mesh mesh) {
-        var vertices=mesh.vertices;var normals=mesh.normals;
+    void BakePierWash(Mesh mesh){
+        var vertices=mesh.vertices;var normals=mesh.normals;var paint=mesh.colors32;
         var channel=new List<Vector2>(vertices.Length);
-        for(int v=0;v<vertices.Length;v++) {
-            float power=0;
-            foreach(var lamp in lights) {
-                var toSteel=vertices[v]-lamp;
-                float d2=toSteel.sqrMagnitude;
-                if(toSteel.y<=.015f || d2>130)continue;
-                var ray=toSteel/Mathf.Sqrt(d2);
-                float cone=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.67f,.94f,ray.y));
-                float grazing=.42f+.58f*Mathf.Max(0,Vector3.Dot(normals[v],-ray));
-                power+=cone*grazing*1.78f/(1+.09f*d2);
+        for(int v=0;v<vertices.Length;v++){
+            Color irradiance=Color.black;
+            foreach(var lamp in lights){
+                if(!lamp.pier)continue;
+                var toSteel=vertices[v]-lamp.position;float d2=toSteel.sqrMagnitude;
+                if(d2>.0001f && d2<90){
+                    var ray=toSteel/Mathf.Sqrt(d2);
+                    float along=Vector3.Dot(lamp.aim,ray);
+                    // A soft downlight follows the abutment below the outside gallery.
+                    float cone=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.25f,.85f,along));
+                    float facet=.48f+.52f*Mathf.Max(0,Vector3.Dot(normals[v],-ray));
+                    irradiance+=lamp.colour*(cone*facet*3.4f/(1+.040f*d2));
+                }
             }
-            channel.Add(new Vector2(0,power));
+            float intensity=irradiance.maxColorComponent;
+            Color basePaint=paint[v];
+            if(intensity>.001f){
+                float amount=1-Mathf.Exp(-intensity);
+                // Preserve the unlit concrete between abutment fixtures.
+                var source=irradiance/Mathf.Max(.001f,intensity);
+                var finish=basePaint.linear;
+                var tinted=source*(.8f+.19f*finish.grayscale)+finish*.10f;
+                var rgb=Color.Lerp(basePaint,tinted.gamma,Mathf.Sqrt(amount)*.94f);
+                rgb.a=Mathf.Max(basePaint.a,Mathf.Min(.92f,amount*.96f));
+                paint[v]=rgb;
+            }
+            channel.Add(Vector2.zero);
         }
-        mesh.SetUVs(2,channel);
-        EditorUtility.SetDirty(mesh);
+        mesh.colors32=paint;mesh.SetUVs(2,channel);EditorUtility.SetDirty(mesh);
     }
-    internal static void Build(MarinaStreets map,MarinaRiver river,string folder,Transform parent,Material material) {
+    void BakeSteel(Mesh mesh){
+        var irradiance=new List<Vector3>(mesh.vertexCount);
+        var incoming=new List<Vector3>(mesh.vertexCount);
+        foreach(var p in mesh.vertices){
+            var energy=Vector3.zero;var average=Vector3.zero;
+            foreach(var lamp in lights){
+                if(lamp.pier)continue;
+                var delta=lamp.position-p;
+                float dd=delta.sqrMagnitude;
+                if(dd<.0001f || dd>380 || delta.y>-.015f)continue;
+                var l=delta/Mathf.Sqrt(dd);
+                float cone=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.51f,.94f,-Vector3.Dot(l,lamp.aim)));
+                float along=Vector3.Dot(forward,delta);
+                float spread=1.1f+.20f*Mathf.Abs(delta.y);
+                float fan=Mathf.Exp(-along*along/(spread*spread));
+                float power=4.8f*cone*fan/(1+.044f*dd);
+                energy+=new Vector3(lamp.colour.r,lamp.colour.g,lamp.colour.b)*power;
+                average+=l*power;
+            }
+            irradiance.Add(energy);
+            incoming.Add(average.sqrMagnitude>.00001f?average.normalized:Vector3.down);
+        }
+        mesh.SetUVs(2,irradiance);mesh.SetUVs(3,incoming);EditorUtility.SetDirty(mesh);
+    }
+    internal static void Build(MarinaStreets map,MarinaRiver river,string folder,Transform parent,Mesh abutments=null){
         var span=new MarinaBridgeSteel(map,river);
         span.Rib(-1);span.Rib(1);
-        var mesh=parent ? span.steel.Save(folder,MeshName,parent,material).GetComponent<MeshFilter>().sharedMesh :
+        span.Fascia(-span.ribOffset,-1);span.Fascia(span.ribOffset,1);
+        var steelFinish=MarinaBayBuilder.MaterialAt("Anderson painted steel","Apex/Marina Bridge Steel");
+        var mesh=parent ? span.steel.Save(folder,MeshName,parent,steelFinish).GetComponent<MeshFilter>().sharedMesh :
             span.steel.SaveMesh(folder,MeshName);
-        span.BakeWash(mesh);
+        span.BakeSteel(mesh);
+        if(abutments)span.BakePierWash(abutments);
+        if(parent)span.festival.SaveBridge(folder,parent);
     }
 
     [MenuItem("Apex/Maps/Refresh Marina bridge steelwork")]
     public static void Refresh() {
         var map=new MarinaStreets();
-        Build(map,new MarinaRiver(map),"Assets/_Project/Tracks/MarinaBay",null,null);
+        Build(map,new MarinaRiver(map),"Assets/_Project/Tracks/MarinaBay",null);
         AssetDatabase.SaveAssets();
     }
 }

@@ -14,7 +14,15 @@ internal sealed class MarinaGeometry {
         0xfff5da,0xfff9ec,0xff559e,0xff559a,0x77e9fc,0x68e7ff,0xffca80,
         0x91c1d7,0xe2c28f,0x9abfbe,0xf5d4a4
     };
-    public static Color32 Ink(int rgb)=>new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,(byte)(illuminated.Contains(rgb)?255:0));
+    public static Color32 Ink(int rgb){
+        // Diffuse laminated panels cover whole balconies. Their backlights
+        // transmit far less radiance per square metre than a bare neon tube.
+        byte emission=rgb switch {
+            0x638bfa=>57,0xd675c5=>51,0x38cdbc=>45,0xa17ae9=>61,0xee955e=>43,
+            _=>(byte)(illuminated.Contains(rgb)?255:0)
+        };
+        return new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,emission);
+    }
     public void Triangle(Vector3 a,Vector3 b,Vector3 c,int color,bool twoSided=false){
         int k=verts.Count;verts.Add(a);verts.Add(b);verts.Add(c);
         var ink=Ink(color);colors.Add(ink);colors.Add(ink);colors.Add(ink);

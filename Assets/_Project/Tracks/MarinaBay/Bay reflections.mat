@@ -31,6 +31,10 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _MediaSources:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _RoadNormal:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -43,8 +47,11 @@ Material:
     m_Floats:
     - _Surface: 2
     m_Colors:
+    - _BlueDome: {r: -276.8608, g: 5, b: -134.63034, a: 1}
     - _ChannelLightA: {r: -48.74327, g: -0.8499999, b: -241.06659, a: 1}
     - _ChannelLightB: {r: 299.00815, g: -0.8499999, b: -336.26044, a: 1}
     - _LandingLight: {r: 37.224876, g: 0.7399998, b: -254.06026, a: 1}
+    - _RoseDome: {r: -203.83058, g: 5, b: -119.37029, a: 1}
+    - _WheelLights: {r: 669.2619, g: 85, b: -167.86049, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
