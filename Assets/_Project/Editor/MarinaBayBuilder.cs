@@ -19,7 +19,7 @@ public static class MarinaBayBuilder {
     static Transform Node(string name,Transform parent=null){
         var t=new GameObject(name).transform;t.SetParent(parent,false);return t;
     }
-    static Material MaterialAt(string name,string shader,float surface=0){
+    internal static Material MaterialAt(string name,string shader,float surface=0){
         string path=Folder+"/"+name+".mat";var m=AssetDatabase.LoadAssetAtPath<Material>(path);
         var target=Shader.Find(shader);
         if(!m){m=new Material(target){name=name};AssetDatabase.CreateAsset(m,path);}
@@ -84,11 +84,6 @@ public static class MarinaBayBuilder {
                 if(sign==1)meshFence.Quad(outside+Up,far+Up,far+Up*2.85f,outside+Up*2.85f,0x8998ac,i*ds,(i+1)*ds);
                 else meshFence.Quad(far+Up,outside+Up,outside+Up*2.85f,far+Up*2.85f,0x8998ac,(i+1)*ds,i*ds);
                 foreach(float y in new[]{1.55f,2.85f})details.Beam(outside+Up*y,far+Up*y,.026f,0x8495a4,3);
-                if(i%6<3){
-                    var mid=(p+q)*.5f-left*.025f+Up*.48f;
-                    details.Box(mid,.055f,.32f,Vector3.Distance(p,q)*.91f,
-                        i/96%3==0?0x38576a:i/96%3==1?0x9c517b:0x386475,fwd);
-                }
             }
             int span=Mathf.FloorToInt(i*ds/32);
             if(span!=lastLight){
@@ -211,8 +206,10 @@ public static class MarinaBayBuilder {
         var profile=AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
         if(!profile){
             profile=ScriptableObject.CreateInstance<VolumeProfile>();AssetDatabase.CreateAsset(profile,path);
-            var bloom=profile.Add<Bloom>(true);bloom.threshold.Override(.84f);bloom.intensity.Override(.32f);
-            bloom.scatter.Override(.62f);AssetDatabase.AddObjectToAsset(bloom,profile);EditorUtility.SetDirty(profile);
+            var bloom=profile.Add<Bloom>(true);
+            bloom.threshold.Override(1.08f);bloom.intensity.Override(.19f);
+            bloom.scatter.Override(.55f);bloom.clamp.Override(8f);
+            AssetDatabase.AddObjectToAsset(bloom,profile);EditorUtility.SetDirty(profile);
         }
         var volume=Node("Night exposure",course.transform).gameObject.AddComponent<Volume>();volume.isGlobal=true;volume.sharedProfile=profile;
     }
@@ -254,6 +251,7 @@ public static class MarinaBayBuilder {
             new MarinaWaterfront(map,river,course.transform,Folder,city,water).Build();Night(course,sky);
             new MarinaRaceNight(map,river,course.transform,Folder,city).Build();
             new MarinaCityDistricts(map,river,course.transform,Folder,MaterialAt("City district architecture","Apex/Marina District")).Build();
+            MarinaPalmBake.Install(course.transform);
             BakeRoadPaint(course);
             if(!EditorSceneManager.SaveScene(scene,ScenePath))throw new InvalidOperationException("Could not save Marina Bay.");
         }finally{SceneManager.SetActiveScene(original);EditorSceneManager.CloseScene(scene,true);}

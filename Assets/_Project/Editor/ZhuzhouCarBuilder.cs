@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using Object=UnityEngine.Object;
@@ -7,12 +8,14 @@ namespace Apex.Editor {
 public static class ZhuzhouCarBuilder {
     const string Folder="Assets/_Project/Vehicles/Lynk155/";
     public const string CarPath=Folder+"Zhuzhou155Car.prefab";
+    public const string ModelPath=Folder+"Lynk155.fbx";
+    const string VisualPath=Folder+"Zhuzhou155Visual.prefab";
     static readonly string[] Corners={"FL","FR","RL","RR"};
 
     [MenuItem("Apex/Art/Build Zhuzhou 155 car")]
     public static void Build(){
         if(EditorApplication.isPlaying)throw new InvalidOperationException("请在编辑模式生成车辆。");
-        var model=AssetDatabase.LoadAssetAtPath<GameObject>(Folder+"Lynk155.fbx");
+        var model=AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
         if(!model)throw new InvalidOperationException("缺少株洲 155 号模型。");
         var visual=new GameObject("Zhuzhou155Visual");
         try{
@@ -27,10 +30,37 @@ public static class ZhuzhouCarBuilder {
                 if(corner=="RR")mounts.rearRight=wheel;
             }
             mounts.coverRadius=.218f;mounts.faceOffset=.126f;
-            var body=PrefabUtility.SaveAsPrefabAsset(visual,Folder+"Zhuzhou155Visual.prefab");
+            VehicleArtBuilder.BindRearLamp(geometry.transform,"Tail LEDs");
+            var body=PrefabUtility.SaveAsPrefabAsset(visual,VisualPath);
             BuildCar(BuildSpec(body));
             AssetDatabase.SaveAssets();
         }finally{Object.DestroyImmediate(visual);}
+    }
+    // The FBX importer may reorder submeshes after a geometry edit. The
+    // wheel poses use an unpacked prefab, whose material array then goes stale.
+    public static void SyncImportedMaterials(){
+        var source=AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
+        if(!source || !AssetDatabase.LoadAssetAtPath<GameObject>(VisualPath))return;
+        var materials=source.GetComponentsInChildren<MeshRenderer>(true).ToDictionary(
+            r=>r.GetComponent<MeshFilter>().sharedMesh,r=>r.sharedMaterials);
+        var visual=PrefabUtility.LoadPrefabContents(VisualPath);
+        try{
+            bool changed=false;
+            foreach(var renderer in visual.GetComponentsInChildren<MeshRenderer>(true)){
+                var mesh=renderer.GetComponent<MeshFilter>().sharedMesh;
+                if(!mesh || !materials.TryGetValue(mesh,out var imported))continue;
+                if(!renderer.sharedMaterials.SequenceEqual(imported)){
+                    renderer.sharedMaterials=imported;
+                    changed=true;
+                }
+                var lamp=renderer.GetComponent<RearLamp>();
+                if(!lamp)continue;
+                int slot=Array.FindIndex(imported,m=>m && m.name=="Tail LEDs");
+                if(slot<0)throw new InvalidOperationException("Imported model has no tail-light material");
+                if(lamp.materialIndex!=slot){lamp.materialIndex=slot;changed=true;}
+            }
+            if(changed)PrefabUtility.SaveAsPrefabAsset(visual,VisualPath);
+        }finally{PrefabUtility.UnloadPrefabContents(visual);}
     }
     static Transform MakePose(Transform geometry,Transform visual,string name){
         var mesh=geometry.Find(name);
@@ -98,6 +128,14 @@ public static class ZhuzhouCarBuilder {
             VehicleArtBuilder.AddTyrePlume(car);
             PrefabUtility.SaveAsPrefabAsset(root,CarPath);
         }finally{Object.DestroyImmediate(root);}
+    }
+}
+
+class ZhuzhouModelImport : AssetPostprocessor {
+    static void OnPostprocessAllAssets(string[] imported,string[] deleted,string[] moved,string[] movedFrom){
+        if(!imported.Contains(ZhuzhouCarBuilder.ModelPath))return;
+        EditorApplication.delayCall-=ZhuzhouCarBuilder.SyncImportedMaterials;
+        EditorApplication.delayCall+=ZhuzhouCarBuilder.SyncImportedMaterials;
     }
 }
 }

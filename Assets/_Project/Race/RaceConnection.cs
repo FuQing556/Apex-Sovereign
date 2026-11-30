@@ -25,7 +25,7 @@ namespace Apex {
     public int resetGeneration;
     public float speed,forward,rpm,beta,steer;
     public int gear;
-    public bool reverse,manual;
+    public bool reverse,manual,brakeLights;
 }
 [Serializable] public struct RaceScore {
     public float progress,finish;

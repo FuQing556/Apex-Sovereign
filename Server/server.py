@@ -164,6 +164,7 @@ def valid_frame(car):
                     ("load",0,1e8),("slip",0,1e5),("cover",0,4))) for w in wheels)
             and type(car.get("gear")) is int and 0 <= car["gear"] <= 5
             and type(car.get("resetGeneration")) is int and 0 <= car["resetGeneration"] < 2**31
+            and type(car.get("brakeLights", False)) is bool
             and all(number(car.get(k), lo, hi) for k, lo, hi in (
                 ("speed", 0, 2000),
                 ("forward", -2000, 2000), ("rpm", 0, 100000), ("beta", -181, 181), ("steer", -180, 180))))

@@ -241,7 +241,8 @@ public sealed class OnlineRace : MonoBehaviour {
         return new NetCarFrame{position=c.Chassis.position,rotation=c.Chassis.rotation,tyres=c.WheelRotations,
             wheels=c.WheelSamples,velocity=c.Chassis.linearVelocity,angular=c.Chassis.angularVelocity,
             resetGeneration=c.ResetGeneration,steer=c.wheels[0].steerAngle,speed=c.Speed,forward=c.ForwardSpeed,
-            rpm=c.EngineRpm,beta=c.SignedDriftAngle,gear=c.Gear,reverse=c.Reversing,manual=c.ManualGears};
+            rpm=c.EngineRpm,beta=c.SignedDriftAngle,gear=c.Gear,reverse=c.Reversing,manual=c.ManualGears,
+            brakeLights=c.BrakeLampsOn};
     }
     public void SendFrame(bool results){
         if(!ActiveRace || race.Grid==null || streams==null)return;

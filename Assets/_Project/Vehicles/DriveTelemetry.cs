@@ -47,7 +47,9 @@ public sealed class DriveTelemetry : MonoBehaviour {
             row.Clear();VehicleStepTrace.Headers(row);writer.WriteLine(row.ToString());writer.Flush();
         } catch(IOException e){Fail(e);}catch(UnauthorizedAccessException e){Fail(e);}
     }
-    void Update(){if(Keyboard.current?.f8Key.wasPressedThisFrame==true)mark=true;}
+    void Update(){
+        if(DrivingPreferences.Pressed(Keyboard.current,DrivingAction.Mark) && !DrivingPreferences.EditingText())mark=true;
+    }
     void OnCollisionStay(Collision hit){collision=true;if(car)steps.Contact(hit,car.Chassis);}
     void OnCollisionEnter(Collision hit){collision=true;if(car)steps.Contact(hit,car.Chassis);}
     void Field(float value){row.Append(',').Append(value.ToString("0.####",Culture));}

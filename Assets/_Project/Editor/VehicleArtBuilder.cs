@@ -37,6 +37,40 @@ namespace Apex.Editor {
             mat.renderQueue=(int)RenderQueue.Transparent;
             mat.SetShaderPassEnabled("ShadowCaster",false);
         }
+        static void FinishVehicleSurface(Material material,string name){
+            switch(name){
+                case "Candy scarlet":
+                case "Oxblood pearl":
+                case "Cyan enamel":
+                    var lacquer=Shader.Find("Universal Render Pipeline/Complex Lit");
+                    if (!lacquer) throw new InvalidOperationException("Missing URP Complex Lit shader");
+                    material.shader=lacquer;
+                    material.SetFloat("_ClearCoat",1f);
+                    material.SetFloat("_ClearCoatMask",.8f);
+                    material.SetFloat("_ClearCoatSmoothness",.91f);
+                    material.EnableKeyword("_CLEARCOAT");
+                    break;
+                case "Graphite composite":
+                case "Carbon satin":
+                    material.SetFloat("_Metallic",.04f);
+                    material.SetFloat("_Smoothness",.59f);
+                    break;
+                case "Tail light guides":
+                case "Tail LEDs":
+                    material.EnableKeyword("_EMISSION");
+                    material.SetColor("_EmissionColor",RearLamp.RunningEmission);
+                    // URP's material validation rebuilds _EMISSION from these flags on import.
+                    material.globalIlluminationFlags=MaterialGlobalIlluminationFlags.BakedEmissive;
+                    break;
+                case "Laminated smoke glass":
+                case "Race glazing":
+                    material.SetFloat("_Metallic",.02f);
+                    material.SetFloat("_Smoothness",.93f);
+                    material.SetFloat("_SrcBlend",(int)BlendMode.One);
+                    material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                    break;
+            }
+        }
         static void ImportModel(string model,string manifest,bool readable){
             string dir=Path.GetDirectoryName(model).Replace('\\','/')+"/Materials";
             if(!AssetDatabase.IsValidFolder(dir))AssetDatabase.CreateFolder(Path.GetDirectoryName(dir).Replace('\\','/'),"Materials");
@@ -45,6 +79,15 @@ namespace Apex.Editor {
             var palette=JsonUtility.FromJson<Palette>(File.ReadAllText(manifest));
             foreach(var s in palette.surfaces){
                 var mat=MaterialAsset(dir+"/"+s.name+".mat","Universal Render Pipeline/Lit");
+                if(model==MapModel && s.name=="Meadow"){
+                    mat.shader=Load<Shader>(MapDir+"Alpine ground.shader");
+                    mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Meadow grain.png"));
+                    mat.SetTexture("_RockMap",Load<Texture2D>(MapDir+"Exposed schist.png"));
+                    mat.SetFloat("_MeadowMetres",4.8f);mat.SetFloat("_RockMetres",10f);
+                    EditorUtility.SetDirty(mat);
+                    importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),s.name),mat);
+                    continue;
+                }
                 var color=new Color(s.r,s.g,s.b).gamma;color.a=s.a;
                 mat.SetColor("_BaseColor",color);mat.SetFloat("_Metallic",s.metal);
                 mat.SetFloat("_Smoothness",s.gloss);mat.SetFloat("_Cull",(int)CullMode.Off);
@@ -54,12 +97,10 @@ namespace Apex.Editor {
                     mat.EnableKeyword("_ALPHATEST_ON");mat.SetOverrideTag("RenderType","TransparentCutout");
                     mat.renderQueue=(int)RenderQueue.AlphaTest;
                     mat.EnableKeyword("_EMISSION");mat.SetTexture("_EmissionMap",tree);mat.SetColor("_EmissionColor",new Color(.21f,.22f,.19f));
-                }else if(s.name=="Meadow"){
-                    mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Meadow grain.png"));
-                    mat.SetColor("_BaseColor",new Color(.78f,.86f,.76f));
                 }
                 if(s.a<1)Transparent(mat);
                 if(s.emission>0){mat.EnableKeyword("_EMISSION");mat.SetColor("_EmissionColor",color*s.emission);}
+                FinishVehicleSurface(mat,s.name);
                 EditorUtility.SetDirty(mat);
                 importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),s.name),mat);
             }
@@ -69,6 +110,7 @@ namespace Apex.Editor {
         public static void ImportZhuzhou155(){
             ImportModel("Assets/_Project/Vehicles/Lynk155/Lynk155.fbx",
                 "毕设资料/02-车辆设计/领克155/surfaces.json",false);
+            ZhuzhouCarBuilder.SyncImportedMaterials();
             AssetDatabase.SaveAssets();
         }
 
@@ -90,7 +132,7 @@ namespace Apex.Editor {
             if(!root.TryGetComponent<SuspensionVisualRig>(out var rig))rig=root.AddComponent<SuspensionVisualRig>();
             rig.steeringWheel=Named(model,"18_Steering_wheel");
             rig.frontLeft=root.transform.Find("FL caliper pose");rig.frontRight=root.transform.Find("FR caliper pose");
-            rig.rearLightGuides=model.GetComponentsInChildren<MeshRenderer>().Single(r=>r.sharedMaterial.name=="Tail light guides");
+            BindRearLamp(model,"Tail light guides");
             var source=JsonUtility.FromJson<Linkage>(File.ReadAllText("毕设资料/02-车辆设计/SHIBATA-31/精细装配/joints.json"));
             rig.joints=source.links.Select(l=>{
                 var piece=Named(model,l.name);
@@ -105,6 +147,13 @@ namespace Apex.Editor {
                     attachment=(SuspensionVisualRig.Attachment)Enum.Parse(typeof(SuspensionVisualRig.Attachment),l.mode)};
             }).ToArray();
             return mounts;
+        }
+
+        public static void BindRearLamp(Transform model,string lensName){
+            var lens=model.GetComponentsInChildren<MeshRenderer>().Single(r=>
+                r.sharedMaterials.Any(m=>m && m.name==lensName));
+            if(!lens.TryGetComponent<RearLamp>(out var lamp))lamp=lens.gameObject.AddComponent<RearLamp>();
+            lamp.materialIndex=Array.FindIndex(lens.sharedMaterials,m=>m && m.name==lensName);
         }
 
         public static void ApplyCar(){
@@ -147,7 +196,7 @@ namespace Apex.Editor {
             var mat=MaterialAsset(MapDir+"Materials/Ridge aggregate.mat","Universal Render Pipeline/Lit");
             mat.SetColor("_BaseColor",Color.white);mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Aggregate.png"));
             mat.SetTexture("_BumpMap",Load<Texture2D>(MapDir+"AggregateNormal.png"));mat.EnableKeyword("_NORMALMAP");
-            mat.SetFloat("_BumpScale",.55f);mat.SetFloat("_Smoothness",.22f);EditorUtility.SetDirty(mat);return mat;
+            RidgeRoadWear.Configure(mat);return mat;
         }
         public static void DressRidge(Circuit course){
             if(!Load<GameObject>(MapModel))return;
@@ -166,20 +215,22 @@ namespace Apex.Editor {
             if(!surf){surf=Object.Instantiate(src);AssetDatabase.CreateAsset(surf,path);}
             else EditorUtility.CopySerialized(src,surf);
             surf.name="Ridge surface UV";surf.uv=src.vertices.Select(v=>new Vector2(v.x*.64f,v.z*.64f)).ToArray();
-            surf.RecalculateTangents();EditorUtility.SetDirty(surf);
+            surf.RecalculateTangents();RidgeRoadWear.Bake(surf);
             road.GetComponent<MeshFilter>().sharedMesh=surf;
             var renderer=road.GetComponent<MeshRenderer>();var mats=renderer.sharedMaterials;mats[0]=Asphalt();renderer.sharedMaterials=mats;
             var runoff=scene.GetRootGameObjects().Single(g=>g.name=="Runoff").GetComponent<Renderer>();
             runoff.sharedMaterial=Load<Material>(MapDir+"Materials/Meadow.mat");
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Linear;
-            RenderSettings.fogStartDistance=140;RenderSettings.fogEndDistance=690;
-            RenderSettings.fogColor=new Color(.62f,.71f,.75f);
-            var sky=MaterialAsset(MapDir+"Materials/Mountain daylight.mat","Skybox/Procedural");
-            sky.SetFloat("_AtmosphereThickness",.94f);sky.SetFloat("_SunSize",.027f);
-            sky.SetColor("_GroundColor",new Color(.52f,.60f,.62f));sky.SetFloat("_Exposure",1.05f);
+            RenderSettings.fogStartDistance=105;RenderSettings.fogEndDistance=1220;
+            RenderSettings.fogColor=new Color(.65f,.73f,.80f);
+            var sky=MaterialAsset(MapDir+"Materials/Mountain daylight.mat","Apex/Valley Sky");
+            sky.shader=Load<Shader>(MapDir+"Valley sky.shader");
+            sky.SetTexture("_Panorama",Load<Texture2D>(MapDir+"Valley afternoon.png"));
+            sky.SetFloat("_Rotation",-118);sky.SetFloat("_Exposure",1);
             RenderSettings.skybox=sky;EditorUtility.SetDirty(sky);
             var sun=scene.GetRootGameObjects().SelectMany(go=>go.GetComponentsInChildren<Light>()).First(l=>l.type==LightType.Directional);
             sun.transform.rotation=Quaternion.Euler(37,-32,0);sun.color=new Color(1,.935f,.82f);sun.intensity=1.15f;sun.shadows=LightShadows.Soft;
+            CircuitReflectionBake.Install(course,trackName:"Ridge");
             EditorSceneManager.MarkSceneDirty(scene);
         }
         [MenuItem("Apex/Art/Install 31 and Ridgeline art")]

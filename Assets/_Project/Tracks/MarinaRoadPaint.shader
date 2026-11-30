@@ -9,8 +9,9 @@ Shader "Apex/Marina Road Paint" {
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma target 3.5
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #include "MarinaLighting.hlsl"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             struct In { float4 positionOS:POSITION; float2 uv:TEXCOORD0; half4 color:COLOR; };
             struct Out { float4 clip:SV_POSITION; float2 uv:TEXCOORD0; float3 world:TEXCOORD1; half3 color:COLOR; };
@@ -24,11 +25,12 @@ Shader "Apex/Marina Road Paint" {
                 float2 grainUV=i.world.xz*18;
                 float close=1-saturate(max(fwidth(grainUV.x),fwidth(grainUV.y)));
                 half grain=frac(sin(dot(floor(grainUV),float2(12.99,78.21)))*4375.53);
-                half3 ink=i.color*(.91h+.07h*close*(grain-.5h));
-                #if !defined(UNITY_COLORSPACE_GAMMA)
-                    ink=SRGBToLinear(ink);
-                #endif
-                return half4(ink,mask*.94h);
+                float3 ink=MarinaLinear(i.color);
+                float3 spill=MarinaSpill(i.world.xz);
+                ink*=(float3(.26,.33,.46)+spill*.63+ApexHeadlight(i.world,float3(0,1,0)))*(.88+.11*close*(grain-.5));
+                half4 result=MarinaOutput(ink,i.world);
+                result.a=mask*.94h;
+                return result;
             }
             ENDHLSL
         }

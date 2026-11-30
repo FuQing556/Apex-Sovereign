@@ -1,0 +1,61 @@
+#ifndef APEX_MARINA_LIGHTING
+#define APEX_MARINA_LIGHTING
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+#include "../Race/RaceHeadlight.hlsl"
+TEXTURE2D(_MarinaIrradiance); SAMPLER(sampler_MarinaIrradiance);
+TEXTURE2D(_MarinaLightPositions); SAMPLER(sampler_MarinaLightPositions);
+float4 _MarinaFieldUV;
+float _MarinaLampCount;
+float3 MarinaSpill(float2 world) {
+    float2 uv=(world-_MarinaFieldUV.xy)*_MarinaFieldUV.zw;
+    return SAMPLE_TEXTURE2D(_MarinaIrradiance,sampler_MarinaIrradiance,uv).rgb*2.0;
+}
+float3 MarinaLinear(float3 c) { return SRGBToLinear(saturate(c)); }
+half4 MarinaOutput(float3 light,float3 w) {
+    float distanceM=distance(w,_WorldSpaceCameraPos);
+    float haze=1-exp(-distanceM*.00085);
+    light=lerp(light,float3(.020,.033,.068),haze);
+    #if defined(UNITY_COLORSPACE_GAMMA)
+        light=LinearToSRGB(max(light,0));
+    #endif
+    return half4(light,1);
+}
+float MarinaHash(float2 p) {
+    float3 q=frac(p.xyx*float3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return frac((q.x+q.y)*q.z);
+}
+float MarinaNoise(float2 p) {
+    float2 i=floor(p), f=frac(p);
+    f=f*f*(3-2*f);
+    return lerp(lerp(MarinaHash(i),MarinaHash(i+float2(1,0)),f.x),
+                lerp(MarinaHash(i+float2(0,1)),MarinaHash(i+1),f.x),f.y);
+}
+float3 MarinaLampColour(float code) {
+    if(code<.5) return 0;
+    if(code<1.5) return float3(.67,.83,1.0);
+    if(code<2.5) return float3(1.0,.66,.36);
+    if(code<3.5) return float3(.015,.84,1.0);
+    if(code<4.5) return float3(1.0,.045,.31);
+    return float3(1.0,.32,.055);
+}
+float4 MarinaEmitter(int cell, int row) {
+    int n=max((int)_MarinaLampCount,1);
+    cell=(cell+n)%n;
+    return LOAD_TEXTURE2D(_MarinaLightPositions,int2(cell,row));
+}
+float3 MarinaGlint(float4 lamp,float3 position,float3 eye,float3 forward,float wet,float grain) {
+    float3 delta=lamp.xyz-position;
+    float len=max(length(delta),.1);
+    float3 l=delta/len, h=normalize(l+eye+float3(0,.001,0));
+    // A broad rough base and a streak in the direction of view from the rain film.
+    float2 crossRoad=float2(forward.z,-forward.x);
+    float along=dot(h.xz,forward.xz);
+    float side=dot(h.xz,crossRoad);
+    float spread=lerp(.105,.038,wet);
+    float lobe=exp2(-(along*along/(spread*spread*1.8)+side*side/(spread*spread)))*wet;
+    float rough=pow(saturate(h.y),18)*.16;
+    float loss=1/(1+len*len*.0013);
+    return MarinaLampColour(lamp.w)*loss*(rough+lobe*(2.0+grain*1.35));
+}
+#endif

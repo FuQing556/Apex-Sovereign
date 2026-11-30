@@ -10,6 +10,7 @@ public static class MarinaBayCheck {
         readonly RaceCar car;
         readonly Vector3[] path;
         int closest;
+        public int Nearest=>closest;
         public int samples,allGround;
         public float peakSpeed;
         public Pilot(RaceCar car,Vector3[] path){this.car=car;this.path=path;}
@@ -40,20 +41,23 @@ public static class MarinaBayCheck {
     public static string Result{get;private set;}
     static Pilot pilot;
     static RaceSession session;
-    static float start,oldScale;
-    public static void StartLap(){
+    static float start,oldScale,requestedScale;
+    public static int CurrentSample=>pilot?.Nearest??-1;
+    public static void StartLap()=>StartLap(6f);
+    public static void StartLap(float speedMultiplier){
         session=UnityEngine.Object.FindAnyObjectByType<RaceSession>();
         if(!EditorApplication.isPlaying || !session || session.State!=RaceSession.Phase.Lobby)
             throw new InvalidOperationException("Start from the garage in Play Mode.");
         for(int n=0;n<session.tracks.Length && !session.panel.location.text.Contains("滨海湾");n++)session.NextTrack();
         if(!session.panel.location.text.Contains("滨海湾"))throw new InvalidOperationException("Missing garage entry");
         if(session.RacingGrid)session.ToggleGrid();
-        Result="Loading";pilot=null;oldScale=Time.timeScale;start=Time.time;session.Primary();
+        Result="Loading";pilot=null;oldScale=Time.timeScale;requestedScale=Mathf.Clamp(speedMultiplier,.1f,6);start=Time.time;session.Primary();
         EditorApplication.update-=Tick;EditorApplication.update+=Tick;
     }
     static void Finish(string message){
         Result=message;EditorApplication.update-=Tick;Time.timeScale=oldScale;Debug.Log(message);
     }
+    public static void CancelLap(){if(pilot!=null || Result=="Loading")Finish("Marina lap cancelled");}
     static void Tick(){
         if(!EditorApplication.isPlaying || !session){EditorApplication.update-=Tick;return;}
         if(session.State==RaceSession.Phase.Results){
@@ -63,7 +67,7 @@ public static class MarinaBayCheck {
         if(!session.Car || session.State!=RaceSession.Phase.Countdown && session.State!=RaceSession.Phase.Driving)return;
         if(pilot==null){
             var c=UnityEngine.Object.FindAnyObjectByType<Circuit>();
-            pilot=new Pilot(session.Car,c.mapCenterline);session.Car.Driver=pilot;Time.timeScale=6;
+            pilot=new Pilot(session.Car,c.mapCenterline);session.Car.Driver=pilot;Time.timeScale=requestedScale;
         }
         Result=$"Gate {session.NextCheckpoint}, time {Time.time-start:F1}, speed {session.Car.Speed*3.6f:F1}, four wheels {pilot.allGround}/{pilot.samples}";
     }

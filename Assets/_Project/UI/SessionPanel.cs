@@ -227,11 +227,27 @@ public sealed partial class SessionPanel : MonoBehaviour {
         mapViewLabel.text=follow?"小地图　跟车 · 车头向上":"小地图　全图 · 北向上";
         mapOrientation.text=follow?"车头向上":"北向上";
     }
+    static readonly DrivingAction[] keyOrder={DrivingAction.Throttle,DrivingAction.Left,DrivingAction.Right,DrivingAction.Brake,DrivingAction.Handbrake};
+    static string KeyName(DrivingAction action)=>DrivingPreferences.Label(action);
+    static string GarageKeyHints()=>
+        $"{KeyName(DrivingAction.Throttle)} 给油　{KeyName(DrivingAction.Brake)} 刹车／倒车　{KeyName(DrivingAction.Left)} / {KeyName(DrivingAction.Right)} 转向\n{KeyName(DrivingAction.Handbrake)} 手刹";
+    void ApplyKeyLegends(){
+        for(int i=0;i<keyOrder.Length;i++){
+            var legend=keyLegends[i];var action=keyOrder[i];
+            legend.text=KeyName(action)+(action==DrivingAction.Handbrake?"·手刹":"");
+            legend.resizeTextForBestFit=true;legend.resizeTextMinSize=10;legend.resizeTextMaxSize=i==4?18:21;
+        }
+    }
+    public void RefreshBindings(CarSpec car){
+        ApplyKeyLegends();UpdateControls();garageKeys.text=GarageKeyHints()+(car.competition?"":"　 漂移出弯自动短喷");
+    }
     void UpdateControls(){
         gr86GearLabel.text=FullGR86Gears?"玩家 GR86　全部六挡":"玩家 GR86　最高四挡";
         if(recoveryLabel)recoveryLabel.text=KeyboardRecovery?"键盘纠偏辅助　已开启":"键盘纠偏辅助　已关闭";
         advancedLabel.text=AdvancedControls?"高级驾驶操作　已开启":"高级驾驶操作　已关闭";
-        advancedKeys.text=(AdvancedControls?"竞赛车：Q / E 降升挡，左 Ctrl 离合，X 恢复自动。":"自动换挡、自动离合。驾驶只需 WASD 和空格。")+"\n退格复位　F7 遥测　F8 标记";
+        advancedKeys.text=(AdvancedControls
+            ? $"{KeyName(DrivingAction.Downshift)} / {KeyName(DrivingAction.Upshift)} 降升挡　{KeyName(DrivingAction.Clutch)} 离合　{KeyName(DrivingAction.Automatic)} 恢复自动"
+            : "自动换挡、自动离合。")+"\n"+$"{KeyName(DrivingAction.Reset)} 复位　{KeyName(DrivingAction.Telemetry)} 遥测　{KeyName(DrivingAction.Mark)} 标记";
     }
     void Update(){
         if(coach.activeSelf && Time.unscaledTime>=hideCoach)coach.SetActive(false);
@@ -250,7 +266,8 @@ public sealed partial class SessionPanel : MonoBehaviour {
             workshopCard.anchorMin=workshopCard.anchorMax=workshopCard.pivot=garageCard.pivot;
             workshopCard.anchoredPosition=garageCard.anchoredPosition;
         }
-        FitRacePresentation(narrow);
+        // The optional telemetry table and the two instruments need 1,267 canvas units side by side.
+        FitRacePresentation(narrow || r.rect.width<1280f);
         if(hall)hall.Scale();
     }
     void Show(GameObject screen){
@@ -265,8 +282,12 @@ public sealed partial class SessionPanel : MonoBehaviour {
         mask&=31;
         if(mask==lastKeys || keyCaps==null || keyCaps.Length!=5)return;
         lastKeys=mask;
-        for(int i=0;i<keyCaps.Length;i++)
-            keyCaps[i].color=(mask&(1<<i))!=0?new Color32(24,136,109,255):new Color32(28,43,49,239);
+        for(int i=0;i<keyCaps.Length;i++){
+            bool down=(mask&(1<<i))!=0;
+            var active=i==4?raceGold:i==3?new Color32(252,136,113,255):raceAqua;
+            keyCaps[i].color=down?active:raceInk;
+            keyLegends[i].color=down?raceInk:raceWhite;
+        }
     }
     public void BindOpponent(RaceGhost opponent){
         map.Ghost=opponent;
@@ -277,7 +298,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
             mapKey.text="幽灵  "+opponent.Recording.title;
             Place(mapKey,topLeft,12,-125,186,25);
             mapKey.alignment=TextAnchor.MiddleLeft;mapKey.resizeTextForBestFit=true;
-            mapKey.resizeTextMinSize=11;mapKey.resizeTextMaxSize=14;
+            mapKey.resizeTextMinSize=14;mapKey.resizeTextMaxSize=16;
         }
     }
     public void Garage(CarSpec spec,string course){
@@ -288,7 +309,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
         carData.text=spec.frontWheelDrive?"前轮驱动　/　株洲 2024 · 2.0T 六速序列":
             spec.competition?"后轮驱动　/　奥伊吹 2024 · 估算动力曲线":"后轮驱动　/　原型赛车 · 漂移短喷";
         location.text=course;
-        garageKeys.text="W 给油　 S 刹车／倒车　 A / D 转向\n空格 手刹"+(spec.competition?"":"　 漂移出弯自动短喷");
+        garageKeys.text=GarageKeyHints()+(spec.competition?"":"　 漂移出弯自动短喷");
         launchLabel.text="开始计时赛";
     }
     public void Drive(RaceCar car,Circuit c,RoadLayout layout,string name,Color paint,bool online=false){
@@ -297,7 +318,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
         raceTrackName=name;
         ResetRaceReadouts();
         mapKey.text="箭头 自车　◇ 下一计时门";
-        driveKeys.text="F7  遥测";
+        driveKeys.text=KeyName(DrivingAction.Telemetry)+"  遥测";
         leave.GetComponentInChildren<Text>().text=online?"离开房间":"返回车库";
         Show(hud);startSignal.SetActive(false);coach.SetActive(false);monitor.SetActive(false);
     }
@@ -320,7 +341,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
     public void Instruments(RaceCar car,Circuit circuit,int lap,int next,
         float elapsed,float lapStart,float last,float best,bool showMonitor){
         map.SetGate(next);
-        PresentVehicle(car,showMonitor);
+        PresentVehicle(car);
         var spec=car.spec;
         speed.text=Mathf.RoundToInt(car.Speed*3.6f).ToString();
         gear.text=car.Reversing?"R":car.ManualGears?$"M{car.Gear+1}":(car.Gear+1).ToString();
@@ -336,7 +357,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
         monitor.SetActive(showMonitor);
         if(!showMonitor)return;
         var input=car.AppliedInput;var cmd=car.AppliedCommand;
-        diagnostics.text=$"按键　{(input.forward?"W":"·")}　{(input.left?"A":"·")}　{(input.back?"S":"·")}　{(input.right?"D":"·")}　{(input.space?"空格":"·")}\n"
+        diagnostics.text=$"按键　{(input.forward?KeyName(DrivingAction.Throttle):"·")}　{(input.left?KeyName(DrivingAction.Left):"·")}　{(input.back?KeyName(DrivingAction.Brake):"·")}　{(input.right?KeyName(DrivingAction.Right):"·")}　{(input.space?KeyName(DrivingAction.Handbrake):"·")}\n"
             +$"油门 {cmd.throttle:P0}　脚刹 {cmd.brake:P0}　手刹 {cmd.hand:P0}\n"
             +$"转向 {cmd.steer:+0.0;-0.0;0}　左前 {car.wheels[0].steerAngle:F0}°　右前 {car.wheels[1].steerAngle:F0}°\n"
             +$"横摆 {Vector3.Dot(car.Chassis.angularVelocity,car.transform.up)*Mathf.Rad2Deg:F0}°/秒　接地 {car.GroundedCount}/4";

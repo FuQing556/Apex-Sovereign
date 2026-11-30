@@ -83,7 +83,7 @@ internal sealed class MarinaGeometry {
             }
         }
     }
-    public GameObject Save(string folder,string name,Transform parent,Material material,bool collide=false){
+    public Mesh SaveMesh(string folder,string name){
         if(verts.Count==0)return null;
         string path=folder+"/"+name+".asset";var mesh=AssetDatabase.LoadAssetAtPath<Mesh>(path);
         bool create=mesh==null;
@@ -91,6 +91,11 @@ internal sealed class MarinaGeometry {
         mesh.indexFormat=verts.Count>65535?IndexFormat.UInt32:IndexFormat.UInt16;
         mesh.SetVertices(verts);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetTriangles(tris,0);mesh.RecalculateNormals();mesh.RecalculateBounds();
         if(create)AssetDatabase.CreateAsset(mesh,path);else EditorUtility.SetDirty(mesh);
+        return mesh;
+    }
+    public GameObject Save(string folder,string name,Transform parent,Material material,bool collide=false){
+        var mesh=SaveMesh(folder,name);
+        if(!mesh)return null;
         var go=new GameObject(name);go.transform.SetParent(parent,false);
         go.AddComponent<MeshFilter>().sharedMesh=mesh;
         var renderer=go.AddComponent<MeshRenderer>();renderer.sharedMaterial=material;renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;

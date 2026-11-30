@@ -115,11 +115,16 @@ public sealed partial class OnlineLobby {
         var coach=setupPage.Find("副驾路书").GetComponent<Button>();
         ArrangeOptions(drivingGroup,new[]{p.toggleAdvanced,p.toggleRecovery,p.toggleGR86Gears,coach});
         ArrangeOptions(mediaGroup,new[]{p.toggleMapView,p.blurToggle,p.cycleVolume});
-        drivingTab=ActionButton(setupPage,"驾驶",25,122,182,()=>SettingsTab(false));
-        mediaTab=ActionButton(setupPage,"显示与声音",25,176,182,()=>SettingsTab(true));
+        drivingTab=ActionButton(setupPage,"驾驶",25,122,182,()=>SettingsTab(SettingsSection.Drive));
+        bindingTab=ActionButton(setupPage,"操作键位",25,176,182,()=>SettingsTab(SettingsSection.Keys));
+        cameraTab=ActionButton(setupPage,"追车镜头",25,230,182,()=>SettingsTab(SettingsSection.Camera));
+        mediaTab=ActionButton(setupPage,"显示与声音",25,284,182,()=>SettingsTab(SettingsSection.Media));
+        BuildDrivingPreferences();
         Rect(p.advancedKeys,0,1,265,-373,634,65);p.advancedKeys.color=mint;p.advancedKeys.fontSize=16;
         Rect(p.backFromSettings,0,1,25,-431,154,43);StyleTicket(p.backFromSettings,paper,ink,19);
-        SettingsTab(false);
+        p.openSettings.onClick.AddListener(()=>SettingsTab(SettingsSection.Drive));
+        p.backFromSettings.onClick.AddListener(SaveCamera);
+        SettingsTab(SettingsSection.Drive);
     }
     void ArrangeOptions(RectTransform parent,Button[] controls){
         for(int i=0;i<controls.Length;i++){
@@ -127,9 +132,14 @@ public sealed partial class OnlineLobby {
             b.GetComponentInChildren<Text>(true).alignment=TextAnchor.MiddleLeft;Rule(parent,2,(i+1)*62-4,635);
         }
     }
-    void SettingsTab(bool media){
-        drivingGroup.gameObject.SetActive(!media);mediaGroup.gameObject.SetActive(media);p.advancedKeys.gameObject.SetActive(!media);
-        StyleTicket(drivingTab,media?paper:scarlet,media?ink:paper,20);StyleTicket(mediaTab,media?scarlet:paper,media?paper:ink,20);
+    void SettingsTab(SettingsSection section){
+        drivingGroup.gameObject.SetActive(section==SettingsSection.Drive);mediaGroup.gameObject.SetActive(section==SettingsSection.Media);
+        bindingGroup.gameObject.SetActive(section==SettingsSection.Keys);cameraGroup.gameObject.SetActive(section==SettingsSection.Camera);
+        p.advancedKeys.gameObject.SetActive(section==SettingsSection.Drive);
+        void Tab(Button control,SettingsSection value)=>StyleTicket(control,section==value?scarlet:paper,section==value?paper:ink,20);
+        Tab(drivingTab,SettingsSection.Drive);Tab(bindingTab,SettingsSection.Keys);Tab(cameraTab,SettingsSection.Camera);Tab(mediaTab,SettingsSection.Media);
+        if(section==SettingsSection.Camera)RefreshCamera();
+        else SaveCamera();
     }
     void BuildLibraryPage(){
         var m=p.replays;libraryCard=(RectTransform)m.heading.transform.parent;

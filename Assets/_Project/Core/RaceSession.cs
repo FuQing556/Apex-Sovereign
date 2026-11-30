@@ -198,6 +198,9 @@ public class RaceSession:MonoBehaviour {
     public Phase State {get;private set;}
     public RaceCar Car {get;private set;}
     Circuit circuit; Camera chase; GameObject preview; int choice,nextGate,lap;
+    Transform cameraSubject;
+    Vector3 lastSubjectPosition;
+    RaceHeadlights headlamps;
     RouteNotes notes;
     float countdown,elapsed,lapStart,best,last; bool invalid,practice;
     Vector3 previous;
@@ -262,6 +265,7 @@ public class RaceSession:MonoBehaviour {
             Car=null;ghost=null;workshop=false;State=Phase.Lobby;ShowCar();Online.GarageReady();yield break;
         }
         circuit=FindAnyObjectByType<Circuit>(); chase=Camera.main;
+        headlamps=circuit.GetComponent<MarinaFloodlights>()?chase.gameObject.AddComponent<RaceHeadlights>():null;
         speedEffect=0;
         if(chase)baseFov=chase.fieldOfView;
         if(chase && motionBlurProfile){speedBlur=chase.gameObject.AddComponent<SpeedMotionBlur>();speedBlur.Bind(chase,motionBlurProfile);}
@@ -440,9 +444,9 @@ public class RaceSession:MonoBehaviour {
     }
     public float RaceTime=>elapsed;
     void Update(){
-        if(State!=Phase.Driving)return;
-        if(Keyboard.current?.f7Key.wasPressedThisFrame==true)showDriveMonitor=!showDriveMonitor;
-        if(Keyboard.current?.backspaceKey.wasPressedThisFrame==true && !(Grid?.Player.Finished??false)){
+        if(State!=Phase.Driving || DrivingPreferences.EditingText())return;
+        if(DrivingPreferences.Pressed(Keyboard.current,DrivingAction.Telemetry))showDriveMonitor=!showDriveMonitor;
+        if(DrivingPreferences.Pressed(Keyboard.current,DrivingAction.Reset) && !(Grid?.Player.Finished??false)){
             ResetCar();
         }
     }
@@ -485,17 +489,27 @@ public class RaceSession:MonoBehaviour {
         var subject=Grid?.Watching.car??Car;
         var t=subject.transform;
         var spec=subject.spec;
+        var translation=t.position-lastSubjectPosition;
+        snap|=cameraSubject!=t || translation.sqrMagnitude>225;
+        cameraSubject=t;lastSubjectPosition=t.position;
         var direction=t.rotation;
-        var p=t.position+direction*spec.cameraOffset;
-        chase.transform.position=snap?p:Vector3.Lerp(chase.transform.position-appliedKick,p,1-Mathf.Exp(-spec.cameraResponse*Time.deltaTime));
+        var offset=spec.cameraOffset;
+        offset.z=Mathf.Lerp(-7f,offset.z,DrivingPreferences.ChaseDistance);
+        offset.y=Mathf.Lerp(3.4f,offset.y,DrivingPreferences.ChaseHeight);
+        var p=t.position+direction*offset;
+        // Follow longitudinal travel in the same rendered frame. Damp the orbit on corner entry.
+        var carried=chase.transform.position-appliedKick+translation;
+        chase.transform.position=snap?p:Vector3.Lerp(carried,p,1-Mathf.Exp(-spec.cameraResponse*Time.deltaTime));
         appliedKick=cameraKick;chase.transform.position+=appliedKick;
         cameraKick*=Mathf.Exp(-Time.deltaTime/Mathf.Max(.01f,gridSettings.cameraImpactDecay));
-        var aim=t.position+direction*Vector3.forward*spec.lookAhead+Vector3.up-chase.transform.position;
+        float aimDistance=Mathf.Lerp(4f,spec.lookAhead,DrivingPreferences.ChaseDistance);
+        var aim=t.position+direction*Vector3.forward*aimDistance+Vector3.up-chase.transform.position;
         if(aim.sqrMagnitude>.001f){
             var rot=Quaternion.LookRotation(aim);
             chase.transform.rotation=Grid!=null && Grid.Player.Finished && !snap?
                 Quaternion.Slerp(chase.transform.rotation,rot,1-Mathf.Exp(-spec.cameraResponse*Time.deltaTime)):rot;
         }
+        if(headlamps)headlamps.Aim(subject);
     }
 }
 }

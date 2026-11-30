@@ -193,13 +193,8 @@ internal sealed class MarinaWaterfront {
     }
     void Palm(Vector3 p,float height){
         var top=p+up*height+Vector3.right*.65f;
+        // The crown baker uses the stem tip and splits foliage into city blocks.
         g.Beam(p,top,.25f,0x776a5c);
-        for(int j=0;j<9;j++){
-            var dir=Quaternion.Euler(0,j*40+height*11,0)*Vector3.forward;
-            var span=Vector3.Cross(up,dir)*.72f;var mid=top+dir*2.7f+up*1.2f;var tip=top+dir*5.4f-up*.9f;
-            int ink=j%3==0?0x426454:0x344d47;
-            g.Quad(top,mid+span,tip,mid-span,ink);g.Quad(mid-span,tip,mid+span,top,ink);
-        }
     }
     void PlantPalm(Vector3 p,Vector3 f){
         g.Box(p+up*.025f,3.1f,.26f,4.4f,0x8e9287,f);

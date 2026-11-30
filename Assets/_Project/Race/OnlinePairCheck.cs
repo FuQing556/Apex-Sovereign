@@ -233,7 +233,8 @@ public sealed class OnlinePairCheck:MonoBehaviour {
             grid.Advance(player,gate.position+gate.forward,s.RaceTime,.02f);
         }
         yield return Until(()=>s.State==RaceSession.Phase.Results,"surviving driver finished");
-        if(!s.panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("退赛")))throw new Exception("missing retirement label");
+        if(!s.panel.results.GetComponentsInChildren<TMPro.TMP_Text>().Any(t=>t.text=="退赛"))
+            throw new Exception("missing retirement label");
         net.ReturnToRoom();
         yield return Until(()=>s.State==RaceSession.Phase.Lobby && s.panel.hall.IsOpen,"back in original room");
         Control(s.panel,"成绩册").onClick.Invoke();
@@ -353,7 +354,7 @@ public sealed class OnlinePairCheck:MonoBehaviour {
             keyboard=InputSystem.AddDevice<Keyboard>();
             InputSystem.EnableDevice(keyboard);
             yield return Until(()=>{
-                keyboard.MakeCurrent();InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W));
+                keyboard.MakeCurrent();InputSystem.QueueStateEvent(keyboard,new KeyboardState(DrivingPreferences.KeyFor(DrivingAction.Throttle)));
                 return Vector3.Distance(car.transform.position,start)>10;
             },"guest accelerator moved car",35);
             if(car.Replica || car.Chassis.isKinematic)throw new Exception("local driver has no authority");
@@ -473,9 +474,9 @@ public sealed class OnlinePairCheck:MonoBehaviour {
                 if(yaw<0 && sign*Vector3.SignedAngle(initialForward,car.transform.forward,Vector3.up)>.1f)yaw=ms;
             }
             car.DrivingStep+=ObserveDrive;RenderPipelineManager.endCameraRendering+=ObserveRender;
-            board.MakeCurrent();InputSystem.QueueStateEvent(board,new KeyboardState(Key.W,sign==1?Key.D:Key.A));
+            board.MakeCurrent();InputSystem.QueueStateEvent(board,new KeyboardState(DrivingPreferences.KeyFor(DrivingAction.Throttle),sign==1?DrivingPreferences.KeyFor(DrivingAction.Right):DrivingPreferences.KeyFor(DrivingAction.Left)));
             while(Time.realtimeSinceStartupAsDouble-keyTime<1.0){
-                board.MakeCurrent();InputSystem.QueueStateEvent(board,new KeyboardState(Key.W,sign==1?Key.D:Key.A));
+                board.MakeCurrent();InputSystem.QueueStateEvent(board,new KeyboardState(DrivingPreferences.KeyFor(DrivingAction.Throttle),sign==1?DrivingPreferences.KeyFor(DrivingAction.Right):DrivingPreferences.KeyFor(DrivingAction.Left)));
                 if(simulatedRack<0 && (car.wheels[0].steerAngle-initialSteer)*sign>.05f)
                     simulatedRack=(Time.realtimeSinceStartupAsDouble-keyTime)*1000;
 
@@ -488,7 +489,7 @@ public sealed class OnlinePairCheck:MonoBehaviour {
             if(applied<0 || rack<0){
                 Mark("FAILED steering latency");Quit(2);yield break;
             }
-            InputSystem.QueueStateEvent(board,new KeyboardState(Key.W));
+            InputSystem.QueueStateEvent(board,new KeyboardState(DrivingPreferences.KeyFor(DrivingAction.Throttle)));
             yield return new WaitForSecondsRealtime(.4f);
         }
     }

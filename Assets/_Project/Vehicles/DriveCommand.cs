@@ -34,11 +34,12 @@ public sealed class LocalDriver : IDriver {
         this.car=car;AdvancedControls=advancedControls;this.keyboardRecovery=keyboardRecovery;
     }
     public void Capture(){
+        if(DrivingPreferences.EditingText()){Release();return;}
         var k=Keyboard.current; var p=Gamepad.current;
         if(car.EnabledDrive && car.spec.competition){
-            bool up=k?.eKey.wasPressedThisFrame==true || p?.dpad.up.wasPressedThisFrame==true;
-            bool down=k?.qKey.wasPressedThisFrame==true || p?.dpad.down.wasPressedThisFrame==true;
-            bool auto=k?.xKey.wasPressedThisFrame==true || p?.dpad.left.wasPressedThisFrame==true;
+            bool up=DrivingPreferences.Pressed(k,DrivingAction.Upshift) || p?.dpad.up.wasPressedThisFrame==true;
+            bool down=DrivingPreferences.Pressed(k,DrivingAction.Downshift) || p?.dpad.down.wasPressedThisFrame==true;
+            bool auto=DrivingPreferences.Pressed(k,DrivingAction.Automatic) || p?.dpad.left.wasPressedThisFrame==true;
             pendingEdges|=(down?1:0)|(up?2:0)|(auto?4:0);
             if(AdvancedControls){
                 if(up!=down){pendingGear=up?1:-1;pendingAutomatic=false;}
@@ -46,9 +47,10 @@ public sealed class LocalDriver : IDriver {
             }
         }
         Input=new DriverInputFrame{frame=Time.frameCount,keyboardId=k?.deviceId??-1,
-            left=k?.aKey.isPressed==true,right=k?.dKey.isPressed==true,forward=k?.wKey.isPressed==true,back=k?.sKey.isPressed==true,
-            space=k?.spaceKey.isPressed==true,shift=k?.shiftKey.isPressed==true,
-            clutch=AdvancedControls && (k?.leftCtrlKey.isPressed==true || p?.leftShoulder.isPressed==true),
+            left=DrivingPreferences.Held(k,DrivingAction.Left),right=DrivingPreferences.Held(k,DrivingAction.Right),
+            forward=DrivingPreferences.Held(k,DrivingAction.Throttle),back=DrivingPreferences.Held(k,DrivingAction.Brake),
+            space=DrivingPreferences.Held(k,DrivingAction.Handbrake),shift=k?.shiftKey.isPressed==true,
+            clutch=AdvancedControls && (DrivingPreferences.Held(k,DrivingAction.Clutch) || p?.leftShoulder.isPressed==true),
             padX=p?.leftStick.x.ReadValue()??0,padForward=p?.rightTrigger.ReadValue()??0,padBack=p?.leftTrigger.ReadValue()??0,padHand=p?.buttonEast.isPressed==true};
     }
     public void Release(){Input=new DriverInputFrame{frame=Time.frameCount,keyboardId=-1};pendingGear=pendingEdges=CapturedGearEdges=0;pendingAutomatic=false;}

@@ -66,9 +66,15 @@ class RoomTest(unittest.IsolatedAsyncioTestCase):
             frame = dict(position=xyz,rotation=q,velocity=xyz,angular=xyz,tyres=[q]*4,wheels=[wheel]*4,
                          gear=0,resetGeneration=0,speed=0,forward=0,rpm=1000,beta=0,steer=0)
             score = dict(next=0,passed=15,progress=15,finish=120)
+            # Previous clients omit this optional presentation field.
+            if count == 3:
+                frame["brakeLights"] = True
+            with self.assertRaises(Refused):
+                await self.send(guest,"state",sequence=1,elapsed=1,vehicle=dict(frame,brakeLights="on"))
             before = len(guest.writer.messages)
             await self.send(guest,"state",seat=0,sequence=1,elapsed=1,vehicle=frame)
             self.assertEqual(host.writer.messages[-1]["seat"],1)
+            self.assertEqual(host.writer.messages[-1]["vehicle"],frame)
             self.assertEqual(len(guest.writer.messages),before)
             for other in room.players[2:]:
                 self.assertEqual(other.writer.messages[-1]["vehicle"],frame)

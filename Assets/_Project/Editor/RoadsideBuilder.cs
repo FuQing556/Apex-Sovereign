@@ -216,7 +216,8 @@ namespace Apex.Editor {
             src.RecalculateNormals();src.RecalculateTangents();src.RecalculateBounds();EditorUtility.SetDirty(src);
             var filter=road.GetComponent<MeshFilter>();
             if(id=="Ridge" && filter.sharedMesh && filter.sharedMesh!=src){
-                EditorUtility.CopySerialized(src,filter.sharedMesh);filter.sharedMesh.name="Ridge surface UV";EditorUtility.SetDirty(filter.sharedMesh);
+                EditorUtility.CopySerialized(src,filter.sharedMesh);filter.sharedMesh.name="Ridge surface UV";
+                RidgeRoadWear.Bake(filter.sharedMesh);
             }else filter.sharedMesh=src;
             var old=road.Find("Kerb contact");if(old)Object.DestroyImmediate(old.gameObject);
             var ribbon=AssetMesh(id+"DrivingContact");

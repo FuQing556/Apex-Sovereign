@@ -14,7 +14,7 @@ internal sealed class MarinaCitySites {
         foreach(var filter in course.GetComponentsInChildren<MeshFilter>()){
             var mesh=filter.sharedMesh;string n=filter.name;
             if(!mesh || n=="City ground" || n=="Marina reservoir and river" || n=="Quays and embankments" ||
-               n.StartsWith("Harbour -") || filter.GetComponent<MarinaBroadcastDrone>())continue;
+               n.StartsWith("Harbour -") || n.StartsWith("Coconut crowns ") || filter.GetComponent<MarinaBroadcastDrone>())continue;
             var v=mesh.vertices;var ix=mesh.triangles;
             var mat=course.worldToLocalMatrix*filter.transform.localToWorldMatrix;
             for(int j=0;j<v.Length;j++)v[j]=mat.MultiplyPoint3x4(v[j]);

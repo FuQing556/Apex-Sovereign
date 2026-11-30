@@ -215,6 +215,6 @@ MonoBehaviour:
   wheelMass: 22
   tireStiffness: 200000
   maxFlatten: 0.04
-  cameraOffset: {x: 0, y: 3.4, z: -7}
-  lookAhead: 4
+  cameraOffset: {x: 0, y: 2.02, z: -5.35}
+  lookAhead: 5.5
   cameraResponse: 14

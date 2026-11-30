@@ -13,6 +13,7 @@ internal sealed class MarinaCityDistricts {
     readonly Dictionary<Vector2Int,MarinaGeometry> tiles=new();
     readonly System.Random random=new(204350);
     readonly int[] uses=new int[7];
+    readonly MarinaNightFrontage nightFronts=new();
     int frontage,quays;
     static readonly Vector3 up=Vector3.up;
     const int west=-19,east=20,south=-16,north=15;
@@ -66,14 +67,17 @@ internal sealed class MarinaCityDistricts {
             if(z<north)Road(p,Node(x,z+1),x%5==0?18:11,x%5==0,true,true);
         }
     }
-    bool Place(Vector3 p,Vector3 f,float w,float d,float h,Use use){
+    bool Place(Vector3 p,Vector3 f,float w,float d,float h,Use use,bool shopfront=false){
         if(!sites.Take(p,f,w+1.5f,d+1.5f,MarinaCitySites.All,MarinaCitySites.Building))return false;
         p.y=MarinaRiver.LandY+.012f;
         if(use==Use.Hotel || use==Use.Offices){
             float slenderness=w<27 || d<20?3.7f:6.4f;
             h=Mathf.Min(h,Mathf.Min(w*.69f,d*.54f)*slenderness);
         }
-        MarinaCityForms.Draw(Tile(p),use,p,f,w,d,h,random.Next(32768));uses[(int)use]++;
+        int seed=random.Next(32768);
+        if(shopfront)nightFronts.Draw(use,p,f,w,d,h,seed);
+        else MarinaCityForms.Draw(Tile(p),use,p,f,w,d,h,seed);
+        uses[(int)use]++;
         return true;
     }
     Vector3 Inland(Vector3 eastward,bool far)=>Vector3.Cross(eastward,up)*(far?-1:1);
@@ -120,7 +124,7 @@ internal sealed class MarinaCityDistricts {
                 for(int k=0;k<6;k++){
                     float d=k%2==0?19:14,w=k%2==0?31:20;
                     var p=centre+away*(map.Width(centre)*.5f+9+d*.5f+10*k)+f*(k%2==0?-3:7);
-                    if(Place(p,away,w,d,h,use)){frontage++;break;}
+                    if(Place(p,away,w,d,h,use,true)){frontage++;break;}
                 }
             }
         }
@@ -203,6 +207,7 @@ internal sealed class MarinaCityDistricts {
         Landmark("East port transfer yard",port+inland*65,inland,116,64,MarinaDistrictLandmarks.Port);
         Waterfront(true);Waterfront(false);Network();
         ShoreFronts(true);ShoreFronts(false);CircuitFronts();Blocks();
+        MarinaNightLightingBake.FinishStreet(root,folder,material,nightFronts);
         foreach(var pair in tiles){
             pair.Value.Save(folder,$"City districts {pair.Key.x} {pair.Key.y}",root,material);
         }

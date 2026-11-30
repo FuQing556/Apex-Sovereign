@@ -66,7 +66,7 @@ public class CarSpec : ScriptableObject {
     [Header("Visual tire deflection")]
     public float tireStiffness=200000,maxFlatten=.04f;
     [Header("Follow camera")]
-    public Vector3 cameraOffset=new Vector3(0,3.4f,-7);
-    public float lookAhead=4,cameraResponse=14;
+    public Vector3 cameraOffset=new Vector3(0,1.95f,-5.25f);
+    public float lookAhead=5.5f,cameraResponse=14;
 }
 }

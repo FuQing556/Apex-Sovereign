@@ -1,0 +1,10 @@
+frame	target_sample	actual_sample	race_s	speed_kmh	x	y	z	gate	focused	source
+01-Paddock	16	16	4.300	73.35	799.054	-0.001	132.325	2	True	Editor Game View / ScreenCapture
+02-Pit-exit	140	140	19.040	68.83	678.964	-0.001	423.615	3	True	Editor Game View / ScreenCapture
+03-Arcade	484	484	61.300	102.27	82.405	-0.002	107.110	6	True	Editor Game View / ScreenCapture
+07-Night-market	728	728	91.660	68.32	-505.977	-0.001	153.286	8	True	Editor Game View / ScreenCapture
+04-Bridge-entry	954	954	119.280	76.35	-578.286	-0.001	-322.012	11	True	Editor Game View / ScreenCapture
+05-Bridge-midspan	993	993	123.520	102.27	-469.691	-0.002	-322.665	11	True	Editor Game View / ScreenCapture
+06-Bridge-exit	1023	1023	126.580	85.05	-386.539	-0.001	-322.631	11	True	Editor Game View / ScreenCapture
+09-Riverbank	1198	1198	148.180	89.00	20.137	-0.001	-207.111	13	True	Editor Game View / ScreenCapture
+08-Finish	-1	0	192.680	100.91	804.090	-0.001	92.046	1	True	Editor Game View / ScreenCapture

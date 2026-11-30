@@ -17,6 +17,33 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
         hot = new Color32(255,180,77,255), overheated = new Color32(255,88,81,255);
     readonly int[] displayed = new int[4];
 
+    public const int InstrumentWidth=228,InstrumentHeight=161;
+    public void FitInstruments(){
+        var title=transform.Find("标题").GetComponent<Text>();
+        title.text="胎面温度  °C";title.fontSize=17;title.fontStyle=FontStyle.Normal;
+        DaylightUI.Place(title,0,1,13,-4,121,28);
+        DaylightUI.Place(status,1,1,-13,-4,84,28);status.fontSize=16;
+        title.verticalOverflow=status.verticalOverflow=VerticalWrapMode.Overflow;
+        DaylightUI.Place(diagram,0,1,0,-33,InstrumentWidth,124);
+        var plan=wheels[0].tread.transform.parent;
+        plan.localScale=Vector3.one*.77f;
+        foreach(Transform child in diagram){
+            if(child.name=="分隔线")child.gameObject.SetActive(false);
+        }
+        string[] positions={"左前","右前","左后","右后"};
+        for(int i=0;i<wheels.Length;i++){
+            var label=diagram.Find(positions[i]+"轮位").GetComponent<Text>();
+            var value=wheels[i].reading;
+            bool left=(i%2)==0;
+            float x=left?5:153,top=i<2?1:63;
+            DaylightUI.Place(label,0,1,x,-top,70,22);
+            DaylightUI.Place(value,0,1,x,-top-21,70,34);
+            label.fontSize=16;value.fontSize=27;
+            label.fontStyle=value.fontStyle=FontStyle.Normal;
+            label.verticalOverflow=value.verticalOverflow=VerticalWrapMode.Overflow;
+            label.alignment=value.alignment=left?TextAnchor.MiddleRight:TextAnchor.MiddleLeft;
+        }
+    }
     public void Dock(RectTransform neighbour,bool below){
         var r=(RectTransform)transform;
         r.anchorMin=neighbour.anchorMin;r.anchorMax=neighbour.anchorMax;r.pivot=neighbour.pivot;
@@ -24,13 +51,17 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
         r.anchoredPosition=neighbour.anchoredPosition+Vector2.up*(below?-separation:separation);
     }
     public void Bind(RaceCar car){
-        Bind(car.CompetitionChassis!=null);
+        Bind(car.CompetitionChassis!=null && !car.Replica);
+        if(car.Replica)status.text="未同步";
     }
     public void Bind(bool measured){
-        diagram.gameObject.SetActive(measured);
-        float header=-diagram.anchoredPosition.y;
-        ((RectTransform)transform).SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,header+(measured?diagram.rect.height:0));
-        for(int i=0;i<displayed.Length;i++)displayed[i]=int.MinValue;
+        diagram.gameObject.SetActive(true);
+        for(int i=0;i<displayed.Length;i++){
+            displayed[i]=int.MinValue;
+            if(measured)continue;
+            var wheel=wheels[i];wheel.reading.text="—";wheel.reading.color=Color.gray;wheel.tread.color=Color.gray;
+            wheel.tread.rectTransform.localRotation=Quaternion.identity;
+        }
         status.text=measured?"":"未采集";
         status.color=Color.gray;
     }
@@ -40,6 +71,10 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
         return Color.Lerp(hot,overheated,Mathf.InverseLerp(setup.hotTyreC,setup.overheatC,c));
     }
     public void Refresh(RaceCar car){
+        if(car.Replica){
+            for(int i=0;i<wheels.Length;i++)wheels[i].tread.rectTransform.localRotation=Quaternion.Euler(0,0,-car.WheelSamples[i].steer);
+            return;
+        }
         var chassis=car.CompetitionChassis;
         if(chassis==null)return;
         Refresh(car.spec.competition,new Vector4(chassis.TyreC(0),chassis.TyreC(1),chassis.TyreC(2),chassis.TyreC(3)),

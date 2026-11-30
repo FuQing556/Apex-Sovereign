@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -12,6 +13,84 @@ namespace Apex.Editor {
         }
         [MenuItem("Apex/Art/Verify 31 wheel visuals in Play Mode")]
         public static void CheckMenu()=>Debug.Log(Run());
+        [MenuItem("Apex/Art/Verify rear lamps in Play Mode")]
+        public static void CheckLampMenu()=>Debug.Log(CheckRearLamps());
+        [MenuItem("Apex/Art/Verify imported vehicle materials")]
+        public static void CheckMaterialMenu()=>Debug.Log(CheckImportedMaterials());
+        public static string CheckImportedMaterials(){
+            var report=new List<string>();
+            foreach(var setup in new[]{
+                ("SHIBATA31","SHIBATA31.Detail","OkuibukiVisual","OkuibukiCar"),
+                ("Lynk155","Lynk155","Zhuzhou155Visual","Zhuzhou155Car")}){
+                string folder="Assets/_Project/Vehicles/"+setup.Item1+"/";
+                var fbx=AssetDatabase.LoadAssetAtPath<GameObject>(folder+setup.Item2+".fbx");
+                var imported=fbx.GetComponentsInChildren<MeshRenderer>(true).GroupBy(r=>r.GetComponent<MeshFilter>().sharedMesh)
+                    .ToDictionary(g=>g.Key,g=>g.First().sharedMaterials);
+                foreach(var name in new[]{setup.Item3,setup.Item4}){
+                    var saved=AssetDatabase.LoadAssetAtPath<GameObject>(folder+name+".prefab");
+                    int count=0,slots=0;
+                    foreach(var renderer in saved.GetComponentsInChildren<MeshRenderer>(true)){
+                        var mesh=renderer.GetComponent<MeshFilter>().sharedMesh;
+                        if(!mesh || !imported.TryGetValue(mesh,out var expected))continue;
+                        if(mesh.subMeshCount!=expected.Length || !renderer.sharedMaterials.SequenceEqual(expected))
+                            throw new InvalidOperationException($"FBX material mismatch on {name}/{renderer.name}");
+                        for(int i=0;i<mesh.subMeshCount;i++)
+                            if(mesh.GetIndexCount(i)==0)throw new InvalidOperationException("Empty submesh on "+mesh.name);
+                        count++;
+                        slots+=expected.Length;
+                    }
+                    if(count==0)throw new InvalidOperationException("No FBX renderers found on "+name);
+                    report.Add($"{name}: {count} imported renderers, {slots} occupied slots match FBX");
+                }
+            }
+            return string.Join("\n",report);
+        }
+        public static string CheckRearLamps(){
+            if(!Application.isPlaying) throw new InvalidOperationException("Enter Play Mode.");
+            var report=new System.Text.StringBuilder();
+            var scene=SceneManager.CreateScene("Lamp bench "+Guid.NewGuid(),new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            try{
+                foreach(var path in new[]{"SHIBATA31/OkuibukiCar","Lynk155/Zhuzhou155Car"}){
+                    var prefab=AssetDatabase.LoadAssetAtPath<RaceCar>("Assets/_Project/Vehicles/"+path+".prefab");
+                    var car=UnityEngine.Object.Instantiate(prefab);
+                    SceneManager.MoveGameObjectToScene(car.gameObject,scene);
+                    var lamp=car.GetComponentsInChildren<RearLamp>().Single();
+                    var renderer=lamp.GetComponent<MeshRenderer>();
+                    var material=renderer.sharedMaterials[lamp.materialIndex];
+                    if(!material.IsKeywordEnabled("_EMISSION") || material.GetColor("_EmissionColor")!=RearLamp.RunningEmission)
+                        throw new InvalidOperationException("Missing running-light emission on "+material.name);
+                    var update=(Action)Delegate.CreateDelegate(typeof(Action),lamp,"LateUpdate");
+                    var block=new MaterialPropertyBlock();
+                    float Red(){
+                        update();
+                        renderer.GetPropertyBlock(block,lamp.materialIndex);
+                        return block.isEmpty?material.GetColor("_EmissionColor").r:block.GetColor("_EmissionColor").r;
+                    }
+                    float idle=Red();
+                    car.CompetitionChassis.Step(new DriveCommand{brake=1},0,.02f);
+                    float braking=Red();
+                    car.CompetitionChassis.ResetControls();
+                    car.CompetitionChassis.Step(default,1,.02f);
+                    float hand=Red();
+                    car.MakeReplica();
+                    var frame=new NetCarFrame{rotation=Quaternion.identity,tyres=Enumerable.Repeat(Quaternion.identity,4).ToArray(),brakeLights=true};
+                    car.ShowReplica(frame,frame,1,0);
+                    float remote=Red();
+                    frame.brakeLights=false;
+                    car.ShowReplica(frame,frame,1,0);
+                    float released=Red();
+                    if(braking<idle*3 || !Mathf.Approximately(remote,braking) || !Mathf.Approximately(idle,hand) ||
+                        !Mathf.Approximately(idle,released)) throw new InvalidOperationException("Brake state mismatch on "+path);
+                    for(int i=0;i<renderer.sharedMaterials.Length;i++){
+                        if(i==lamp.materialIndex)continue;
+                        renderer.GetPropertyBlock(block,i);
+                        if(!block.isEmpty)throw new InvalidOperationException("Another submesh was overridden on "+path);
+                    }
+                    report.AppendLine($"{material.name}[{lamp.materialIndex}] running {idle:F2}, foot {braking:F2}, hand {hand:F2}, replica {remote:F2}, released {released:F2}");
+                }
+            }finally{SceneManager.UnloadSceneAsync(scene);}
+            return report.ToString();
+        }
         public static string Run(){
             if(!Application.isPlaying)throw new InvalidOperationException("Enter Play Mode.");
             var scene=SceneManager.CreateScene("31 visual bench "+Guid.NewGuid(),new CreateSceneParameters(LocalPhysicsMode.Physics3D));

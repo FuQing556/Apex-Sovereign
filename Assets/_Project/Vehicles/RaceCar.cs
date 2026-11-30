@@ -47,6 +47,10 @@ public class RaceCar : MonoBehaviour {
     public float DriftAngle {get;private set;}
     public float SignedDriftAngle {get;private set;}
     public float HandbrakeApplied=>hand;
+    // The stop-light switch follows the service circuit. Locking the rear
+    // wheels on the independent drift lever doesn't close this switch.
+    public bool BrakeLampsOn=>Replica?(replicaFrame?.brakeLights??false):
+        competitionChassis!=null?competitionChassis.FrontBar>1f:AppliedCommand.brake>.025f;
     public bool DriftEngaged=>poweredSlide;
     bool impact;
     readonly CompetitionDriveline driveline=new CompetitionDriveline();

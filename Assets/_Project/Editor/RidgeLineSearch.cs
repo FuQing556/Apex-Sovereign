@@ -183,9 +183,9 @@ public static class RidgeLineSearch {
                 if(replay!=null && tick>=replay.Length){status="end-input";break;}
                 if(replay!=null){
                     buttons.mask=replay[tick];var input=new KeyboardState();
-                    input.Set(Key.W,(buttons.mask&1)!=0);input.Set(Key.A,(buttons.mask&2)!=0);
-                    input.Set(Key.D,(buttons.mask&4)!=0);input.Set(Key.S,(buttons.mask&8)!=0);
-                    input.Set(Key.Space,(buttons.mask&16)!=0);
+                    input.Set(DrivingPreferences.KeyFor(DrivingAction.Throttle),(buttons.mask&1)!=0);input.Set(DrivingPreferences.KeyFor(DrivingAction.Left),(buttons.mask&2)!=0);
+                    input.Set(DrivingPreferences.KeyFor(DrivingAction.Right),(buttons.mask&4)!=0);input.Set(DrivingPreferences.KeyFor(DrivingAction.Brake),(buttons.mask&8)!=0);
+                    input.Set(DrivingPreferences.KeyFor(DrivingAction.Handbrake),(buttons.mask&16)!=0);
                     InputState.Change(keyboard,input);keyboard.MakeCurrent();local.Capture();
                 }else if(tick%p.cadence==0)buttons.mask=pilot.Keys(car,p,track,idx,ds,dt*p.cadence,lap);
                 advance();physics.Simulate(dt);

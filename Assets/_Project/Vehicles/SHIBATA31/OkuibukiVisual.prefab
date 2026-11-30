@@ -1199,6 +1199,7 @@ GameObject:
   - component: {fileID: 8002051292411038142}
   - component: {fileID: 5670370487116905852}
   - component: {fileID: 5586781778066185243}
+  - component: {fileID: 6856458219558741521}
   m_Layer: 0
   m_Name: Surface Tail light guides
   m_TagString: Untagged
@@ -1229,6 +1230,19 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1176855910737543963}
   m_Mesh: {fileID: 131032043336601975, guid: 8757520ef7ac92b4eb8dc75fb460bcb4, type: 3}
+--- !u!114 &6856458219558741521
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1176855910737543963}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8b364231c12b4fe29a6f53b25591eabd, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Apex.RearLamp
+  materialIndex: 0
 --- !u!23 &5586781778066185243
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -8646,8 +8660,6 @@ MonoBehaviour:
   frontLeft: {fileID: 454980419210164259}
   frontRight: {fileID: 8465377160064450816}
   steeringWheelRatio: 7
-  rearLightGuides: {fileID: 5586781778066185243}
-  brakeEmission: {r: 3.4, g: 0.025, b: 0.012, a: 1}
 --- !u!205 &1077963184098719671
 LODGroup:
   m_ObjectHideFlags: 0

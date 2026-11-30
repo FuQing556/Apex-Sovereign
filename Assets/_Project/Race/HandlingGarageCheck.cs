@@ -59,8 +59,8 @@ public sealed class HandlingGarageCheck:MonoBehaviour {
     void FixedUpdate(){
         if(!running || frames>=290)return;
         var k=new KeyboardState();
-        k.Set(UnityEngine.InputSystem.Key.W,frames<205);k.Set(UnityEngine.InputSystem.Key.D,frames>=135 && frames<170);
-        k.Set(UnityEngine.InputSystem.Key.A,frames>=180 && frames<190);k.Set(UnityEngine.InputSystem.Key.S,frames>=205 && frames<280);
+        k.Set(DrivingPreferences.KeyFor(DrivingAction.Throttle),frames<205);k.Set(DrivingPreferences.KeyFor(DrivingAction.Right),frames>=135 && frames<170);
+        k.Set(DrivingPreferences.KeyFor(DrivingAction.Left),frames>=180 && frames<190);k.Set(DrivingPreferences.KeyFor(DrivingAction.Brake),frames>=205 && frames<280);
         InputState.Change(device,k);device.MakeCurrent();((LocalDriver)session.Car.Driver).Capture();frames++;
     }
     void Restore(){

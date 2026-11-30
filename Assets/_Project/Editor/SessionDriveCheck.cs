@@ -89,7 +89,7 @@ public static class SessionDriveCheck {
                         driftSide=0;nextDrift=now+8;
                     }else if(!catching){
                         desired+=driftSide*14;
-                        keys.Set(Key.Space,age>.08f && age<.24f && outward<12);
+                        keys.Set(DrivingPreferences.KeyFor(DrivingAction.Handbrake),age>.08f && age<.24f && outward<12);
                     }else{
                         // Track the velocity direction while the chassis points into the bend.
                         float distance=Mathf.Max(1,new Vector2(point.x,point.z).magnitude);
@@ -103,10 +103,10 @@ public static class SessionDriveCheck {
                     speedTarget=Mathf.Min(speedTarget,speedPlan[(target+look)%line.Length]+.8f);
                 }
             }
-            keys.Set(Key.A,desired<-.30f && current>desired-.15f);
-            keys.Set(Key.D,desired>.30f && current<desired+.15f);
-            keys.Set(Key.W,car.Speed<speedTarget-.25f);
-            keys.Set(Key.S,car.Speed>speedTarget+1);
+            keys.Set(DrivingPreferences.KeyFor(DrivingAction.Left),desired<-.30f && current>desired-.15f);
+            keys.Set(DrivingPreferences.KeyFor(DrivingAction.Right),desired>.30f && current<desired+.15f);
+            keys.Set(DrivingPreferences.KeyFor(DrivingAction.Throttle),car.Speed<speedTarget-.25f);
+            keys.Set(DrivingPreferences.KeyFor(DrivingAction.Brake),car.Speed>speedTarget+1);
             return keys;
         }
         public DriveCommand Read(){
