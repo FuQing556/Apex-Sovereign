@@ -38826,6 +38826,7 @@ MonoBehaviour:
   - {x: -400.8615, y: 1.535, z: -334.84094, w: 12}
   irradiance: {fileID: 2800000, guid: 5ba0a298767b2124e8e6a9b1f26182e9, type: 2}
   positions: {fileID: 2800000, guid: 84628176702727f43b76c6d53f8562da, type: 2}
+  roadSurface: {fileID: 2100000, guid: 0170411c7c05b634881012c0c4d44c84, type: 2}
   fieldUV: {x: -806.43823, y: -392.84094, z: 0.0005662514, w: 0.0010917031}
 --- !u!114 &2032330355
 MonoBehaviour:

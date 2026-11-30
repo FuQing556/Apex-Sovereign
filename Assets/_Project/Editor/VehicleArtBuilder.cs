@@ -42,8 +42,8 @@ namespace Apex.Editor {
                 case "Candy scarlet":
                 case "Oxblood pearl":
                 case "Cyan enamel":
-                    var lacquer=Shader.Find("Universal Render Pipeline/Complex Lit");
-                    if (!lacquer) throw new InvalidOperationException("Missing URP Complex Lit shader");
+                    var lacquer=Shader.Find("Apex/Racing Lacquer");
+                    if (!lacquer) throw new InvalidOperationException("Missing racing lacquer shader");
                     material.shader=lacquer;
                     material.SetFloat("_ClearCoat",1f);
                     material.SetFloat("_ClearCoatMask",.8f);

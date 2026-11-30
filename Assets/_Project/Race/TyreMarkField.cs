@@ -70,6 +70,7 @@ namespace Apex {
         public void Track(RaceCar car){
             cars.Add(new CarTrails{car=car,wheels=new Contact[car.wheels.Length],reset=car.ResetGeneration});
         }
+        public float DepositFraction(float scrubSpeed)=>Mathf.InverseLerp(slipRange.x,slipRange.y,scrubSpeed);
         void SampleCars(){
             for(int c=cars.Count-1;c>=0;c--){
                 var traces=cars[c];var car=traces.car;
@@ -90,7 +91,7 @@ namespace Apex {
             var cover=contact.cover;
             point+=normal*surfaceLift;
             var sideways=Vector3.Cross(normal,forward);
-            float strength=Mathf.InverseLerp(slipRange.x,slipRange.y,contact.slip);
+            float strength=DepositFraction(contact.slip);
             bool grass=cover==RoadCover.Grass;
             var tint=grass?grassTint:rubberTint;
             var opacity=grass?grassOpacity:pavementOpacity;

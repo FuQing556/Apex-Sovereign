@@ -28,6 +28,7 @@ Shader "Apex/Marina Night" {
             #pragma multi_compile_fragment _ _REFLECTION_PROBE_ATLAS
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "MarinaLighting.hlsl"
+            #include "MarinaMediaReflection.hlsl"
             TEXTURE2D(_Artwork); SAMPLER(sampler_Artwork);
             TEXTURE2D(_Aggregate); SAMPLER(sampler_Aggregate);
             TEXTURE2D(_WearSurvey); SAMPLER(sampler_WearSurvey);
@@ -64,27 +65,6 @@ Shader "Apex/Marina Night" {
             // remain visible past the moorings after short wind chop has averaged out.
             float2 WaterSlope(float2 axis,float phase,float steepness){
                 return axis*(steepness*cos(phase)*(1-smoothstep(.72,3.14,fwidth(phase))));
-            }
-            float3 ReflectedMedia(int cell,int row,float3 p,float3 ray,float film){
-                float4 centre=LOAD_TEXTURE2D(_MediaSources,int2(cell,row));
-                if(centre.w<2)return 0;
-                float4 span=LOAD_TEXTURE2D(_MediaSources,int2(cell,row+1));
-                float3 right=float3(span.x,0,span.z),normal=float3(right.z,0,-right.x);
-                float facing=-dot(ray,normal);
-                if(facing<.05)return 0;
-                float travel=dot(p-centre.xyz,normal)/facing;
-                if(travel<=0 || travel>280)return 0;
-                float3 offset=p+ray*travel-centre.xyz;
-                float2 uv=float2(dot(offset,right)/centre.w,offset.y/span.w)+.5;
-                float edge=max(abs(uv.x-.5),abs(uv.y-.5));
-                if(edge>.61)return 0;
-                float4 crop=LOAD_TEXTURE2D(_MediaSources,int2(cell,row+2));
-                float mip=lerp(5.9,3.1,film)+.004*travel;
-                float3 art=SAMPLE_TEXTURE2D_LOD(_Artwork,sampler_Artwork,crop.xy+saturate(uv)*crop.zw,mip).rgb;
-                #if defined(UNITY_COLORSPACE_GAMMA)
-                art=SRGBToLinear(art);
-                #endif
-                return art*span.y*(1-smoothstep(.40,.61,edge))*(1-smoothstep(160,280,travel));
             }
             float YachtWake(float4 yacht,float2 xy){
                 float2 offset=xy-yacht.xy,heading=yacht.zw;
@@ -165,7 +145,8 @@ Shader "Apex/Marina Night" {
                     col+=skyline*(.034+.82*fres)*lerp(.10,1,waterFilm);
                     if(waterFilm>.035 && _MediaSources_TexelSize.z>4){
                         int cell=min((int)(i.uv.y/4450.0*_MediaSources_TexelSize.z),(int)_MediaSources_TexelSize.z-1);
-                        float3 signage=ReflectedMedia(cell,0,p,reflected,waterFilm)+ReflectedMedia(cell,3,p,reflected,waterFilm);
+                        float3 signage=MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,0,p,reflected,lerp(5.9,3.1,waterFilm))
+                            +MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,3,p,reflected,lerp(5.9,3.1,waterFilm));
                         col+=signage*(.18+1.05*fres)*waterFilm*waterFilm;
                     }
                     if(_MarinaLampCount>0) {

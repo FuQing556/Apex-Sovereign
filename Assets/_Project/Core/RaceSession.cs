@@ -296,23 +296,33 @@ public class RaceSession:MonoBehaviour {
         if(!Online.IsGuest)Car.gameObject.AddComponent<DriveTelemetry>().Begin(this,Car,LoadedTrack);
         trialAccount=Online.Account;
         previous=Car.transform.position;nextGate=1;lap=1;elapsed=lapStart=last=nextHud=0;best=float.PositiveInfinity;invalid=practice=false;
-        countdown=circuit.startDelay;State=Phase.Countdown;
         if(Grid==null)Car.gameObject.AddComponent<PlayerGhostCapture>().Begin(this,RecordingTrack);
         ghost=personal && Grid==null?RaceGhost.Spawn(personal,circuit.transform):null;
-        greenLight=Time.fixedTimeAsDouble;
+        var layout=tracks!=null && tracks.Length>0?tracks[trackIndex].layout:null;
+        Follow(true);
+        // Keep the opaque race pass up while the start pose and its actual materials reach URP.
+        yield return null;
+        Follow(true);
+        StartingGridViews.DrawStartingFrame(chase);
+        yield return null;
+        if(Online.ExitPending){yield return Switch(false);yield break;}
+        countdown=circuit.startDelay;
         var paint=Grid!=null?Grid.Player.livery.paint:SelectedCar.competition?GarageLivery.paint:SelectedCar.FactoryColor;
-        panel.Drive(Car,circuit,tracks!=null && tracks.Length>0?tracks[trackIndex].layout:null,TrackName,paint,Online.InRoom);
+        panel.Drive(Car,circuit,layout,TrackName,paint,Online.InRoom);
         if(panel.CoachMode!=0){
-            var layout=tracks!=null && tracks.Length>0?tracks[trackIndex].layout:null;
             notes=new RouteNotes(Grid?.route??new GridRoute(circuit,layout,gridSettings));
         }
         panel.BindOpponent(ghost);
         panel.map.Field=Grid;
         UpdateHud();
-        shownSecond=-1;
-        StartSignal();
-        Follow(true);
+        if(Online.ActiveRace)panel.WaitForDrivers();
+        else panel.Countdown(Mathf.CeilToInt(countdown));
+        yield return StartingGridViews.PresentHud(chase,panel);
+        if(Online.ExitPending){yield return Switch(false);yield break;}
+        shownSecond=-1;State=Phase.Countdown;greenLight=Time.fixedTimeAsDouble;
         if(Online.ActiveRace)Online.TrackReady();
+        else StartSignal();
+        circuit.StartCoroutine(StartingGridViews.WarmApproaches(this,circuit,layout,chase));
     }
     public void ExitOnlineTrack(){if(State!=Phase.Lobby && State!=Phase.Loading)StartCoroutine(Switch(false));}
     public void ShowNetworkFrame(float raceTime,bool finished){
@@ -370,7 +380,7 @@ public class RaceSession:MonoBehaviour {
     }
     void FixedUpdate(){
         if(State==Phase.Countdown){
-            if(Online.ActiveRace && !Online.Green){panel.WaitForDrivers();return;}
+            if(Online.ActiveRace && !Online.Green)return;
             if(Online.IsGuest && countdown<=Time.fixedDeltaTime)return;
             countdown-=Time.fixedDeltaTime;StartSignal();
             if(countdown<=0){Car.EnabledDrive=true;State=Phase.Driving;previous=Car.transform.position;greenLight=Time.fixedTimeAsDouble;}

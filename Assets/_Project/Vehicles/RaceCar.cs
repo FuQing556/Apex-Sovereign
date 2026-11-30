@@ -35,10 +35,15 @@ public class RaceCar : MonoBehaviour {
     float AxleRpm=>(wheels[DrivenLeft].rpm+wheels[DrivenLeft+1].rpm)*.5f;
     public float EngineRpm=>replicaFrame!=null?replicaFrame.rpm:spec.competition?driveline.EngineRpm:
         Mathf.Max(spec.idle,Mathf.Abs(AxleRpm)*spec.finalDrive*spec.gears[Gear]);
-    public static float ContactSlipSpeed(WheelCollider wheel,WheelHit hit,Vector3 velocity){
+    public static float TyreScrubSpeed(WheelCollider wheel,WheelHit hit,Vector3 velocity){
         float spin=wheel.rpm*(2*Mathf.PI/60)*wheel.radius;
         float longitudinal=Vector3.Dot(velocity,hit.forwardDir)-spin;
         float lateral=Vector3.Dot(velocity,hit.sidewaysDir);
+        // The contact patch deforms under normal traction. At high road speeds
+        // the resulting tread-speed difference alone can look like a locked tyre.
+        float peak=Mathf.Max(.001f,wheel.forwardFriction.extremumSlip);
+        float traction=Mathf.InverseLerp(.50f*peak,peak,Mathf.Abs(hit.forwardSlip));
+        longitudinal*=Mathf.SmoothStep(0,1,traction);
         return Mathf.Sqrt(longitudinal*longitudinal+lateral*lateral);
     }
     readonly DriftReward reward=new DriftReward();
@@ -47,10 +52,11 @@ public class RaceCar : MonoBehaviour {
     public float DriftAngle {get;private set;}
     public float SignedDriftAngle {get;private set;}
     public float HandbrakeApplied=>hand;
-    // The stop-light switch follows the service circuit. Locking the rear
-    // wheels on the independent drift lever doesn't close this switch.
+    // A held lever still signals braking when the drift controller releases the rear circuit.
     public bool BrakeLampsOn=>Replica?(replicaFrame?.brakeLights??false):
-        competitionChassis!=null?competitionChassis.FrontBar>1f:AppliedCommand.brake>.025f;
+        AppliedCommand.hand>.025f || (competitionChassis!=null
+            ? competitionChassis.FrontBar>1f || competitionChassis.HandBar>1f
+            : AppliedCommand.brake>.025f || hand>.025f);
     public bool DriftEngaged=>poweredSlide;
     bool impact;
     readonly CompetitionDriveline driveline=new CompetitionDriveline();
@@ -374,7 +380,7 @@ public class RaceCar : MonoBehaviour {
                 reactionLimit+=wheel.brakeTorque;
                 if(wheel.GetGroundHit(out var hit))reactionLimit+=Mathf.Max(0,hit.force)*wheel.forwardFriction.stiffness*wheel.radius;
             }
-            float torqueAtAxle=driveline.Step(spec,dt,pedal,c.clutch,axleRpm,signedRatio,inertia,reactionLimit,shifted,EnabledDrive);
+            float torqueAtAxle=driveline.Step(spec,dt,pedal,c.clutch,axleRpm,signedRatio,inertia,reactionLimit,shifted,EnabledDrive,Gear>oldGear && !reverse);
             float limit=setup.differentialPreloadNm+Mathf.Abs(torqueAtAxle)*
                 (driveline.ClutchNm>=0?setup.powerLock:setup.coastLock);
             float deltaSpeed=(wheels[left].rpm-wheels[left+1].rpm)*Mathf.PI/30;
@@ -431,7 +437,7 @@ public class RaceCar : MonoBehaviour {
                 }
                 sample.depth=depth;sample.normal=inverse*normal;
                 sample.cover=WheelCover(i);sample.load=hit.force;
-                sample.slip=ContactSlipSpeed(wheel,hit,Chassis.GetPointVelocity(hit.point));
+                sample.slip=TyreScrubSpeed(wheel,hit,Chassis.GetPointVelocity(hit.point));
             }
             sample.hub=transform.InverseTransformPoint(pos);
             renderedWheels[i]=sample;renderedRotations[i]=inverse*rot;

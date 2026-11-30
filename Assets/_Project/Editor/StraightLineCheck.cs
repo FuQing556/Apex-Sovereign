@@ -14,6 +14,110 @@ public static class StraightLineCheck {
     [MenuItem("Apex/Verify Zhuzhou acceleration and braking in Play Mode")]
     static void CheckZhuzhouMenu()=>Debug.Log(Run(ZhuzhouCarBuilder.CarPath));
     public static string Run()=>Run("Assets/_Project/Vehicles/SHIBATA31/OkuibukiCar.prefab");
+    [MenuItem("Apex/Checks/Vehicles/Measure tyre feedback around upshifts and wheel lock")]
+    static void TyreFeedbackMenu()=>Debug.Log(RunTyreFeedback());
+
+    struct PeakFeedback {
+        public float rawSlip,scrubSpeed,deposit,squeal,brakeBar,brakePedal;
+        public void Include(PeakFeedback sample){
+            rawSlip=Mathf.Max(rawSlip,sample.rawSlip);scrubSpeed=Mathf.Max(scrubSpeed,sample.scrubSpeed);
+            deposit=Mathf.Max(deposit,sample.deposit);squeal=Mathf.Max(squeal,sample.squeal);
+            brakeBar=Mathf.Max(brakeBar,sample.brakeBar);brakePedal=Mathf.Max(brakePedal,sample.brakePedal);
+        }
+        public void Measure(RaceCar car,TyreMarkField marks,DrivingSounds sounds){
+            brakeBar=Mathf.Max(brakeBar,car.CompetitionChassis.FrontBar);
+            brakePedal=Mathf.Max(brakePedal,car.AppliedCommand.brake);
+            float squaredSqueal=0;
+            for(int i=0;i<car.wheels.Length;i++){
+                var w=car.wheels[i];
+                if(!w.GetGroundHit(out var hit) || hit.force<=0)continue;
+                var speed=car.Chassis.GetPointVelocity(hit.point);
+                float longitudinal=Vector3.Dot(speed,hit.forwardDir)-w.rpm*w.radius*(2*Mathf.PI/60);
+                float lateral=Vector3.Dot(speed,hit.sidewaysDir);
+                rawSlip=Mathf.Max(rawSlip,Mathf.Sqrt(longitudinal*longitudinal+lateral*lateral));
+                float scrub=RaceCar.TyreScrubSpeed(w,hit,speed);
+                scrubSpeed=Mathf.Max(scrubSpeed,scrub);
+                deposit=Mathf.Max(deposit,marks.DepositFraction(scrub));
+                float channel=sounds.ScrubFraction(car.WheelCover(i),scrub);
+                squaredSqueal+=channel*channel;
+            }
+            squeal=Mathf.Max(squeal,Mathf.Sqrt(squaredSqueal/car.wheels.Length));
+        }
+        public override string ToString()=>FormattableString.Invariant($"rawSlip={rawSlip:F2}, scrub={scrubSpeed:F2} m/s, mark={deposit:F3}, squeal={squeal:F3}, brake={brakePedal:F2}, frontBar={brakeBar:F1}");
+    }
+    public static string RunTyreFeedback(){
+        if(!Application.isPlaying)throw new InvalidOperationException("Run in Play Mode.");
+        var report=new System.Text.StringBuilder();
+        var marks=AssetDatabase.LoadAssetAtPath<TyreMarkField>("Assets/_Project/Race/TyreMarks.prefab");
+        var sounds=AssetDatabase.LoadAssetAtPath<DrivingSounds>("Assets/_Project/Audio/DrivingSounds.asset");
+        var roadside=AssetDatabase.LoadAssetAtPath<RoadsideSettings>("Assets/_Project/Tracks/Roadside.asset");
+        var scene=SceneManager.CreateScene("Shift tyre feedback "+Guid.NewGuid(),new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+        try{
+            var physics=scene.GetPhysicsScene();
+            var road=new GameObject("Straight traction test surface");
+            SceneManager.MoveGameObjectToScene(road,scene);
+            road.transform.position=Vector3.down*.5f;
+            road.AddComponent<BoxCollider>().size=new Vector3(300,1,8000);
+            var surface=road.AddComponent<TyreSurface>();
+            surface.settings=roadside;
+            foreach(var path in new[]{"Assets/_Project/Vehicles/SHIBATA31/OkuibukiCar.prefab",ZhuzhouCarBuilder.CarPath}){
+                var prefab=AssetDatabase.LoadAssetAtPath<RaceCar>(path);
+                var cases=new[]{(RoadCover.Asphalt,1f),(RoadCover.Kerb,1f),(RoadCover.Grass,1f),(RoadCover.Asphalt,.5f)};
+                foreach(var (brakingSurface,throttle) in cases){
+                    surface.cover=RoadCover.Asphalt;
+                    var car=UnityEngine.Object.Instantiate(prefab,new Vector3(0,.35f,0),Quaternion.identity,new InstantiateParameters{scene=scene});
+                    car.Chassis.interpolation=RigidbodyInterpolation.None;
+                    var driver=new FullThrottle();driver.command.throttle=throttle;car.Driver=driver;
+                    var tick=(Action)Delegate.CreateDelegate(typeof(Action),car,"FixedUpdate");
+                    void Step(){tick();physics.Simulate(.02f);}
+                    for(int i=0;i<60;i++)Step();
+                    car.EnabledDrive=true;
+                    int observed=0,window=0,historyIndex=0;
+                    var history=new PeakFeedback[10];
+                    PeakFeedback peak=default,before=default;
+                    float peakTime=0,sixty=0,hundred=0;
+                    for(int i=0;i<3000;i++){
+                        int from=car.Gear;Step();
+                        float seconds=(i+1)*.02f;
+                        float kph=car.ForwardSpeed*3.6f;
+                        if(sixty==0 && kph>=60)sixty=seconds;
+                        if(hundred==0 && kph>=100)hundred=seconds;
+                        if(car.Gear>from){
+                            observed++;window=40;peak=before=default;peakTime=0;
+                            foreach(var v in history)before.Include(v);
+                        }
+                        PeakFeedback sample=default;sample.Measure(car,marks,sounds);
+                        history[historyIndex]=sample;historyIndex=(historyIndex+1)%history.Length;
+                        if(window<=0)continue;
+                        if(sample.scrubSpeed>peak.scrubSpeed)peakTime=(41-window)*.02f;
+                        peak.Include(sample);
+                        if(--window!=0)continue;
+                        if(peak.brakePedal>0 || peak.brakeBar>1)
+                            throw new InvalidOperationException("Unexpected braking on straight upshift: "+peak);
+                        if((throttle<=.5f || car.spec.frontWheelDrive) && (peak.deposit>.08f || peak.squeal>.05f))
+                            throw new InvalidOperationException("Scrub during a clean straight upshift on "+car.spec.name+": "+peak);
+                        if(brakingSurface==RoadCover.Asphalt)
+                            report.AppendLine(FormattableString.Invariant($"{car.spec.name} throttle={throttle:F2} {car.Gear}→{car.Gear+1} before[-.20,0]: {before}; after[0,.80]: {peak}; scrubPeakAt={peakTime:F2}s"));
+                        if(observed>=3)break;
+                    }
+                    if(observed<3)throw new InvalidOperationException("Did not see three upshifts on "+car.spec.name);
+                    if(brakingSurface==RoadCover.Asphalt)report.AppendLine(FormattableString.Invariant(
+                        $"{car.spec.name} throttle={throttle:F2} 0-60={sixty:F2}s 0-100={hundred:F2}s"));
+                    // Sample a real loaded lock. On the grass the contact still leaves
+                    // a visible track, but the verge loop owns its sound.
+                    surface.cover=brakingSurface;
+                    driver.command=new DriveCommand{brake=1,hand=1,clutch=1};
+                    peak=default;
+                    for(int i=0;i<50;i++){Step();peak.Measure(car,marks,sounds);}
+                    report.AppendLine($"{car.spec.name} {brakingSurface} lock: {peak}");
+                    if(peak.brakeBar<10 || peak.deposit<.5f || (brakingSurface==RoadCover.Grass?peak.squeal>.01f:peak.squeal<.25f))
+                        throw new InvalidOperationException("Wheel lock feedback regression: "+report);
+                    UnityEngine.Object.DestroyImmediate(car.gameObject);
+                }
+            }
+            return report.ToString();
+        }finally{SceneManager.UnloadSceneAsync(scene);}
+    }
     public static string Run(string prefabPath){
         if(!Application.isPlaying)throw new InvalidOperationException("Run in Play Mode.");
         var scene=SceneManager.CreateScene("Straight line check "+Guid.NewGuid(),new CreateSceneParameters(LocalPhysicsMode.Physics3D));

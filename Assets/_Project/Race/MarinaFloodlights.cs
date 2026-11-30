@@ -10,6 +10,7 @@ public sealed class MarinaFloodlights : MonoBehaviour {
     public Vector4[] signs;
     public Texture2D irradiance;
     public Texture2D positions;
+    public Material roadSurface;
     public Vector4 fieldUV;
     readonly Light[] nearby = new Light[4];
     int previous = -1;
@@ -20,6 +21,15 @@ public sealed class MarinaFloodlights : MonoBehaviour {
         Shader.SetGlobalVector("_MarinaFieldUV", fieldUV);
         Shader.SetGlobalTexture("_MarinaIrradiance", irradiance ? irradiance : Texture2D.blackTexture);
         Shader.SetGlobalTexture("_MarinaLightPositions", positions ? positions : Texture2D.blackTexture);
+        var media=roadSurface?roadSurface.GetTexture("_MediaSources"):null;
+        var images=roadSurface?roadSurface.GetTexture("_Artwork"):null;
+        var circuit=GetComponent<Circuit>();
+        int stations=circuit && circuit.mapCenterline!=null?circuit.mapCenterline.Length:0;
+        bool active=irradiance && positions && media && images && stations>0;
+        Shader.SetGlobalVector("_MarinaLacquerGrid",active?
+            new Vector4(irradiance.width,irradiance.height,1f/stations,media.width):Vector4.zero);
+        Shader.SetGlobalTexture("_MarinaLacquerPanels",media?media:Texture2D.blackTexture);
+        Shader.SetGlobalTexture("_MarinaLacquerArtwork",images?images:Texture2D.blackTexture);
     }
 
     void OnEnable() => BindLighting();
@@ -88,6 +98,9 @@ public sealed class MarinaFloodlights : MonoBehaviour {
     }
 
     void OnDisable() {
+        Shader.SetGlobalVector("_MarinaLacquerGrid",Vector4.zero);
+        Shader.SetGlobalTexture("_MarinaLacquerPanels",Texture2D.blackTexture);
+        Shader.SetGlobalTexture("_MarinaLacquerArtwork",Texture2D.blackTexture);
         Shader.SetGlobalFloat("_MarinaLampCount",0);
         Shader.SetGlobalTexture("_MarinaIrradiance",Texture2D.blackTexture);
     }

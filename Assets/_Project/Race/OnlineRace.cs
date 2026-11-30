@@ -192,7 +192,9 @@ public sealed class OnlineRace : MonoBehaviour {
             }
             remote.sequence=m.sequence;remote.Push(m.vehicle,m.elapsed);break;
         case "frame":case "results":
-            if(!IsGuest || streams==null || m.scores?.Length!=streams.Length || m.cars?.Length!=1+Bots)break;
+            if(!Green || !IsGuest || streams==null || race.Grid==null ||
+                (race.State!=RaceSession.Phase.Countdown && race.State!=RaceSession.Phase.Driving) ||
+                m.scores?.Length!=streams.Length || m.cars?.Length!=1+Bots)break;
             int n=0;
             bool alreadyFinished=race.Grid.Player.Finished;
             for(int i=0;i<streams.Length;i++){

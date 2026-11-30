@@ -69,7 +69,7 @@ public static class MarinaNightLightingBake {
         InstallPromenadeLights(course,district,city,fronts.emitters,floods.fixtures);
         MarinaAtmosphereBake.Install(course,floods,district,city,folder);
         MarinaLandmarkLighting.AddGroundSources(course,fronts.emitters);
-        floods.signs=fronts.emitters.ToArray(); BakeField(floods);floods.BindLighting();
+        floods.signs=fronts.emitters.ToArray();floods.roadSurface=asphalt;BakeField(floods);floods.BindLighting();
         EditorUtility.SetDirty(floods);
         CircuitReflectionBake.Install(course,false,"MarinaBay");
     }
@@ -218,6 +218,23 @@ public static class MarinaNightLightingBake {
             float reach=neon?Mathf.Lerp(17,34,elevation):Mathf.Lerp(15,29,elevation);
             float power=neon?Mathf.Lerp(1.40f,2.15f,elevation):Mathf.Lerp(1.0f,1.65f,elevation);
             Splat((Vector3)sign,family,reach,power);
+        }
+        // Integer station in alpha, read unfiltered by the lacquer shader. The same
+        // world texel selects nearby emitters for every car regardless of camera position.
+        var route=rig.GetComponent<Circuit>().mapCenterline;
+        var nearestStationDistance=new float[pixels.Length];
+        const float corridor=40;
+        for(int i=0;i<pixels.Length;i++){pixels[i].a=0;nearestStationDistance[i]=corridor*corridor;}
+        int radiusTexels=Mathf.CeilToInt(corridor/metres);
+        for(int station=0;station<route.Length;station++){
+            float rx=(route[station].x-origin.x)/metres,rz=(route[station].z-origin.z)/metres;
+            for(int z=Mathf.Max(0,(int)rz-radiusTexels);z<=Mathf.Min(height-1,(int)rz+radiusTexels);z++)
+                for(int x=Mathf.Max(0,(int)rx-radiusTexels);x<=Mathf.Min(width-1,(int)rx+radiusTexels);x++){
+                    float dx=(x+.5f-rx)*metres,dz=(z+.5f-rz)*metres;
+                    float square=dx*dx+dz*dz;int texel=z*width+x;
+                    if(square>=nearestStationDistance[texel])continue;
+                    nearestStationDistance[texel]=square;pixels[texel].a=station+1;
+                }
         }
         // HDR preserves the hue where several illuminated storefronts overlap.
         rig.irradiance=AssetTexture("Marina practical light field",width,height,TextureFormat.RGBAHalf,pixels,FilterMode.Bilinear);

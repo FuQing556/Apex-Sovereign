@@ -49,7 +49,7 @@ namespace Apex {
             float band=Mathf.SmoothStep(0,1,Mathf.InverseLerp(bank.crossfadeRpm.x,bank.crossfadeRpm.y,rpm));
             float top=redline?Mathf.SmoothStep(0,1,Mathf.InverseLerp(bank.redlineCrossfadeRpm.x,bank.redlineCrossfadeRpm.y,rpm)):0;
             float load=car.AppliedCommand.throttle;
-            if(car.spec.competition && car.Driveline.FuelCut)load=0;
+            if(car.spec.competition)load=car.Driveline.FiringThrottle;
             float gain=Mathf.Lerp(bank.idleGain,bank.powerGain,load);
             Mix(low,gain*Mathf.Sqrt(1-band),rpm/bank.lowRpm,blend);
             Mix(high,gain*Mathf.Sqrt(band*(1-top)),rpm/bank.highRpm,blend);
@@ -60,11 +60,12 @@ namespace Apex {
                 var wheel=car.wheels[i];
                 if(!wheel.GetGroundHit(out var hit))continue;
                 var velocity=car.Chassis.GetPointVelocity(hit.point);
-                float slip=RaceCar.ContactSlipSpeed(wheel,hit,velocity);
-                float slide=Mathf.InverseLerp(bank.audibleSlip.x,bank.audibleSlip.y,slip);
+                float slip=RaceCar.TyreScrubSpeed(wheel,hit,velocity);
+                var cover=car.WheelCover(i);
+                float slide=bank.ScrubFraction(cover,slip);
                 float roll=Mathf.Clamp01(Vector3.ProjectOnPlane(velocity,hit.normal).magnitude/bank.roadReferenceSpeed);
-                switch(car.WheelCover(i)){
-                    case RoadCover.Grass: verge+=Mathf.Max(roll,slide);break;
+                switch(cover){
+                    case RoadCover.Grass: verge+=Mathf.Max(roll,Mathf.InverseLerp(bank.audibleSlip.x,bank.audibleSlip.y,slip));break;
                     case RoadCover.Kerb: ridges+=roll;sliding+=slide*slide;break;
                     default: paved+=roll;sliding+=slide*slide;break;
                 }

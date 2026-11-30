@@ -270,12 +270,12 @@ public sealed partial class SessionPanel : MonoBehaviour {
         FitRacePresentation(narrow || r.rect.width<1280f);
         if(hall)hall.Scale();
     }
-    void Show(GameObject screen){
+    void Show(GameObject screen,bool keepLoading=false){
         if(screen!=garage && hall)hall.ClosePicker();
         QuietCoach();
         replays.Hide();
         if(workshop)workshop.SetActive(screen==workshop);
-        settings.SetActive(screen==settings);garage.SetActive(screen==garage);hud.SetActive(screen==hud);loading.SetActive(screen==loading);results.SetActive(screen==results);
+        settings.SetActive(screen==settings);garage.SetActive(screen==garage);hud.SetActive(screen==hud);loading.SetActive(screen==loading || keepLoading);results.SetActive(screen==results);
     }
     public void Loading(bool toRace=false){if(hall)hall.LoadingSheet(toRace);Show(loading);}
     public void ShowKeys(int mask){
@@ -320,7 +320,11 @@ public sealed partial class SessionPanel : MonoBehaviour {
         mapKey.text="箭头 自车　◇ 下一计时门";
         driveKeys.text=KeyName(DrivingAction.Telemetry)+"  遥测";
         leave.GetComponentInChildren<Text>().text=online?"离开房间":"返回车库";
-        Show(hud);startSignal.SetActive(false);coach.SetActive(false);monitor.SetActive(false);
+        // The real HUD must draw its first overlay pass without exposing unfinished glyphs.
+        loading.transform.SetAsLastSibling();
+        var background=loading.GetComponent<Image>();
+        var opaque=background.color;opaque.a=1; background.color=opaque;
+        Show(hud,true);startSignal.SetActive(false);coach.SetActive(false);monitor.SetActive(false);
     }
     public void Countdown(int seconds){
         startSignal.SetActive(true);signal.text=seconds>0?seconds.ToString():"起步";
@@ -329,6 +333,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
             i<4-seconds?new Color32(255,69,55,255):new Color32(67,65,64,255);
     }
     public void WaitForDrivers(){
+        startSignal.SetActive(true);
         signal.text="…";signalCaption.text="等待其他车手载入";
         foreach(var lamp in startLamps)lamp.color=new Color32(67,65,64,255);
     }

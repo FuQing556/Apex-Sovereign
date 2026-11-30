@@ -23,6 +23,8 @@ namespace Apex {
         public AudioClip asphalt, kerb, grass, tyreScrub;
         [Min(.1f)] public float roadReferenceSpeed=20;
         public Vector2 audibleSlip=new Vector2(1.8f,13);
+        public float ScrubFraction(RoadCover cover,float speed)=>cover==RoadCover.Grass || cover==RoadCover.Air
+            ? 0 : Mathf.InverseLerp(audibleSlip.x,audibleSlip.y,speed);
         [Range(0,1)] public float asphaltGain=.19f, kerbGain=.50f, grassGain=.46f, scrubGain=.51f;
         [Header("动作与发车信号")]
         public AudioClip shift, impact, boost, ready, go, finish;

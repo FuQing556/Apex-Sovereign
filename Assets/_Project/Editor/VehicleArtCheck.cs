@@ -17,6 +17,51 @@ namespace Apex.Editor {
         public static void CheckLampMenu()=>Debug.Log(CheckRearLamps());
         [MenuItem("Apex/Art/Verify imported vehicle materials")]
         public static void CheckMaterialMenu()=>Debug.Log(CheckImportedMaterials());
+        [MenuItem("Apex/Checks/Vehicles/Tyre plume spacing in Play Mode")]
+        public static void CheckPlumeMenu()=>Debug.Log(CheckPlumeSpacing());
+        public static string CheckPlumeSpacing(){
+            if(!Application.isPlaying)throw new InvalidOperationException("Enter Play Mode.");
+            var scene=SceneManager.CreateScene("Tyre plume spacing "+Guid.NewGuid(),new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            var report=new List<string>();
+            try{
+                var prefab=AssetDatabase.LoadAssetAtPath<RaceCar>("Assets/_Project/Vehicles/Lynk155/Zhuzhou155Car.prefab");
+                foreach(int fps in new[]{15,30,60}){
+                    var car=UnityEngine.Object.Instantiate(prefab,Vector3.zero,Quaternion.identity,new InstantiateParameters{scene=scene});
+                    car.MakeReplica();
+                    var fx=car.GetComponent<TyreSlipPlume>();
+                    ((Action)Delegate.CreateDelegate(typeof(Action),fx,"Start"))();
+                    var step=(Action<float>)Delegate.CreateDelegate(typeof(Action<float>),fx,"EmitContacts");
+                    var smoke=fx.GetComponentInChildren<ParticleSystem>();
+                    var particles=new ParticleSystem.Particle[smoke.main.maxParticles];
+                    var frame=new NetCarFrame{rotation=Quaternion.identity,tyres=Enumerable.Repeat(Quaternion.identity,4).ToArray(),
+                        wheels=new WheelPresentation[4],velocity=30*Vector3.forward,speed=30};
+                    float dt=1f/fps;
+                    int EmitAt(float position,RoadCover cover,float slip,bool grounded){
+                        frame.position=new Vector3(0,0,position);car.transform.position=frame.position;
+                        frame.wheels[0]=new WheelPresentation{load=grounded?3200:0,normal=Vector3.up,hub=.32f*Vector3.up,depth=.32f,cover=cover,slip=slip};
+                        car.ShowReplica(frame,frame,1,0);
+                        smoke.Clear(false);step(dt);return smoke.GetParticles(particles);
+                    }
+                    foreach(var cover in new[]{RoadCover.Asphalt,RoadCover.Grass}){
+                        var positions=new List<float>();
+                        for(int f=0;f<=fps;f++){
+                            int n=EmitAt(30*f*dt,cover,cover==RoadCover.Grass?0:9,true);
+                            for(int i=0;i<n;i++)if(particles[i].position.z>6 && particles[i].position.z<25)positions.Add(particles[i].position.z);
+                        }
+                        positions.Sort();float largest=0;
+                        for(int i=1;i<positions.Count;i++)largest=Mathf.Max(largest,positions[i]-positions[i-1]);
+                        if(positions.Count<25 || largest>.78f)throw new InvalidOperationException($"Broken plume on {cover} at {fps} fps: {positions.Count} origins, max {largest:F2} m.");
+                        report.Add($"{cover} {fps} fps: {positions.Count} origins in 19 m, largest gap {largest:F2} m");
+                    }
+                    if(EmitAt(32,RoadCover.Air,14,false)!=0)throw new InvalidOperationException("Airborne tyre emitted smoke.");
+                    frame.resetGeneration++;
+                    int count=EmitAt(120,RoadCover.Asphalt,14,true);
+                    for(int i=0;i<count;i++)if(particles[i].position.z<119.9f)throw new InvalidOperationException("Plume crossed a reset.");
+                    UnityEngine.Object.Destroy(car.gameObject);
+                }
+            }finally{SceneManager.UnloadSceneAsync(scene);}
+            return string.Join("\n",report);
+        }
         public static string CheckImportedMaterials(){
             var report=new List<string>();
             foreach(var setup in new[]{
@@ -67,26 +112,45 @@ namespace Apex.Editor {
                         return block.isEmpty?material.GetColor("_EmissionColor").r:block.GetColor("_EmissionColor").r;
                     }
                     float idle=Red();
-                    car.CompetitionChassis.Step(new DriveCommand{brake=1},0,.02f);
-                    float braking=Red();
-                    car.CompetitionChassis.ResetControls();
-                    car.CompetitionChassis.Step(default,1,.02f);
-                    float hand=Red();
+                    var driver=new Input();car.Driver=driver;car.EnabledDrive=true;
+                    var tick=(Action)Delegate.CreateDelegate(typeof(Action),car,"FixedUpdate");
+                    var capture=(Func<RaceCar,NetCarFrame>)Delegate.CreateDelegate(typeof(Func<RaceCar,NetCarFrame>),
+                        typeof(OnlineRace).GetMethod("Capture",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic));
+                    var samples=new List<(string label,float red,NetCarFrame frame)>();
+                    void Sample(string label,bool lit){
+                        float red=Red();
+                        if(lit ? red<idle*3 : !Mathf.Approximately(red,idle))
+                            throw new InvalidOperationException($"Unexpected {label} lamp on {path}: {red:F2}");
+                        var sent=capture(car);
+                        var received=JsonUtility.FromJson<NetCarFrame>(JsonUtility.ToJson(sent));
+                        samples.Add((label,red,received));
+                    }
+                    void Drive(float brake,float hand){
+                        driver.command=new DriveCommand{brake=brake,hand=hand,throttle=brake==0?.5f:0};
+                        for(int i=0;i<12;i++)tick();
+                    }
+                    Sample("running",false);
+                    Drive(0,1);Sample("lever",true);
+                    // Exercise the two independent signals, including a held lever with no rear pressure.
+                    car.CompetitionChassis.Step(car.AppliedCommand,0,.02f);
+                    if(car.CompetitionChassis.HandBar!=0)throw new InvalidOperationException("Rear pressure did not release.");
+                    Sample("lever held at 0 bar",true);
+                    Drive(1,1);Sample("both",true);Drive(1,0);Sample("release lever",true);
+                    Drive(0,0);Sample("released",false);Drive(1,0);Sample("foot",true);
+                    Drive(1,1);Drive(0,1);Sample("release pedal",true);Drive(0,0);Sample("released again",false);
                     car.MakeReplica();
-                    var frame=new NetCarFrame{rotation=Quaternion.identity,tyres=Enumerable.Repeat(Quaternion.identity,4).ToArray(),brakeLights=true};
-                    car.ShowReplica(frame,frame,1,0);
-                    float remote=Red();
-                    frame.brakeLights=false;
-                    car.ShowReplica(frame,frame,1,0);
-                    float released=Red();
-                    if(braking<idle*3 || !Mathf.Approximately(remote,braking) || !Mathf.Approximately(idle,hand) ||
-                        !Mathf.Approximately(idle,released)) throw new InvalidOperationException("Brake state mismatch on "+path);
+                    foreach(var sample in samples){
+                        car.ShowReplica(sample.frame,sample.frame,1,0);
+                        if(!Mathf.Approximately(Red(),sample.red))
+                            throw new InvalidOperationException($"Replica lamp disagreed with {path} at {sample.label}.");
+                    }
                     for(int i=0;i<renderer.sharedMaterials.Length;i++){
                         if(i==lamp.materialIndex)continue;
                         renderer.GetPropertyBlock(block,i);
                         if(!block.isEmpty)throw new InvalidOperationException("Another submesh was overridden on "+path);
                     }
-                    report.AppendLine($"{material.name}[{lamp.materialIndex}] running {idle:F2}, foot {braking:F2}, hand {hand:F2}, replica {remote:F2}, released {released:F2}");
+                    report.AppendLine($"{material.name}[{lamp.materialIndex}] local/replica "+
+                        string.Join(", ",samples.Select(s=>$"{s.label} {s.red:F2}")));
                 }
             }finally{SceneManager.UnloadSceneAsync(scene);}
             return report.ToString();
@@ -106,7 +170,7 @@ namespace Apex.Editor {
                 ((Action)Delegate.CreateDelegate(typeof(Action),fx,"Start"))();
                 var input=new Input();car.Driver=input;
                 var rig=car.GetComponent<SuspensionVisualRig>();
-                var fxStep=(Action)Delegate.CreateDelegate(typeof(Action),fx,"LateUpdate");
+                var fxStep=(Action<float>)Delegate.CreateDelegate(typeof(Action<float>),fx,"EmitContacts");
                 var drive=(Action)Delegate.CreateDelegate(typeof(Action),car,"FixedUpdate");
                 var wheels=(Action)Delegate.CreateDelegate(typeof(Action),car,"LateUpdate");
                 var links=(Action)Delegate.CreateDelegate(typeof(Action),rig,"LateUpdate");
@@ -116,7 +180,7 @@ namespace Apex.Editor {
                 int peak=0;float error=0,compression=0,steer=0;
                 float dt=Time.fixedDeltaTime;
                 void Step(){
-                    drive();sim.Simulate(dt);wheels();links();fxStep();
+                    drive();sim.Simulate(dt);wheels();links();fxStep(dt);
                     int count=smoke.GetParticles(particles);
                     for(int i=0;i<car.wheels.Length;i++){
                         if(!car.TyreContact(i,out _,out var point,out _,out _))continue;
