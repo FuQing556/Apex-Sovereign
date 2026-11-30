@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -66,21 +67,67 @@ public static class CircuitReflectionBake {
                 throw new InvalidOperationException("Marina road outside full-strength local reflections at sample "+i);
         return $"Marina reflection coverage: {probes.Length} local cubes, {line.Length}/{line.Length} centreline samples inside a full-strength volume.";
     }
+    // Inspect the source strip before Unity filters the mip chain. A single hot
+    // face in the fallback cube used to paint the entire outer bay white.
+    internal static void ValidateNightCapture(string file,int size){
+        var source=new Texture2D(2,2,TextureFormat.RGBAFloat,false,true);
+        try{
+            if(!ImageConversion.LoadImage(source,File.ReadAllBytes(file)) || source.width!=size*6 || source.height!=size)
+                throw new InvalidDataException("Invalid reflection cube strip: "+file);
+            var pixels=source.GetPixels();
+            for(int face=0;face<6;face++){
+                int hot=0;
+                for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+                    Color c=pixels[y*source.width+face*size+x];
+                    float luminance=.2126f*c.r+.7152f*c.g+.0722f*c.b;
+                    if(float.IsNaN(luminance) || float.IsInfinity(luminance))
+                        throw new InvalidDataException($"Non-finite reflection in {file}, face {face}.");
+                    if(luminance>20f)hot++;
+                }
+                // Individual lamps may clip, a contiguous street or waterfront must not.
+                if(hot>size*size/50)
+                    throw new InvalidDataException($"Overexposed Marina reflection in {file}, face {face}: {hot}/{size*size} texels exceed 20 linear luminance.");
+            }
+        }finally{UnityEngine.Object.DestroyImmediate(source);}
+    }
     public static void Install(Circuit course,bool capture=false,string trackName=null){
         string track=trackName??course.gameObject.scene.name;
         bool city=track=="MarinaBay";
         int[] stations=city?MarinaStations:RidgeStations;
         var existing=course.transform.Find(Group);
-        if(existing)UnityEngine.Object.DestroyImmediate(existing.gameObject);
+        if(capture && city && (SceneManager.GetActiveScene()!=course.gameObject.scene ||
+            !RenderSettings.skybox || RenderSettings.skybox.shader.name!="Apex/Marina Sky"))
+            throw new InvalidOperationException("The active scene must be Marina Bay with its night sky to bake reflections.");
+        bool oldGroupActive=existing && existing.gameObject.activeSelf;
+        if(existing)existing.gameObject.SetActive(false);
         var root=new GameObject(Group).transform;root.SetParent(course.transform,false);
         var surfaces=course.gameObject.scene.GetRootGameObjects()
             .SelectMany(o=>o.GetComponentsInChildren<MeshRenderer>()).Select(r=>r.gameObject).Distinct().ToArray();
         var flags=surfaces.Select(GameObjectUtility.GetStaticEditorFlags).ToArray();
         var defaultMode=RenderSettings.defaultReflectionMode;
         var defaultTexture=RenderSettings.customReflectionTexture;
+        var asyncShaders=ShaderUtil.allowAsyncCompilation;
+        var hiddenRenderers=new List<Renderer>();
+        var hiddenLights=new List<Light>();
+        var hiddenProbes=new List<ReflectionProbe>();
+        string scratch=capture && city?AssetDatabase.GenerateUniqueAssetPath(Folder+"/Marina-probe-staging.exr"):null;
         Cubemap firstCapture=null;
+        bool complete=false;
         try{
             if(capture){
+                ShaderUtil.allowAsyncCompilation=false;
+                for(int i=0;i<SceneManager.sceneCount;i++){
+                    var scene=SceneManager.GetSceneAt(i);
+                    if(!scene.isLoaded || scene==course.gameObject.scene)continue;
+                    foreach(var other in scene.GetRootGameObjects()){
+                        hiddenRenderers.AddRange(other.GetComponentsInChildren<Renderer>().Where(r=>!r.forceRenderingOff));
+                        hiddenLights.AddRange(other.GetComponentsInChildren<Light>().Where(l=>l.enabled));
+                        hiddenProbes.AddRange(other.GetComponentsInChildren<ReflectionProbe>().Where(p=>p.enabled));
+                    }
+                }
+                foreach(var r in hiddenRenderers)r.forceRenderingOff=true;
+                foreach(var l in hiddenLights)l.enabled=false;
+                foreach(var p in hiddenProbes)p.enabled=false;
                 // Capture a consistent first bounce. A newly captured district must
                 // not illuminate the glass in the next district's capture.
                 RenderSettings.defaultReflectionMode=DefaultReflectionMode.Skybox;
@@ -107,7 +154,19 @@ public static class CircuitReflectionBake {
                 probe.center=Vector3.up*12;probe.blendDistance=city?MarinaBlend:23;
                 if(capture){
                     probe.mode=ReflectionProbeMode.Baked;
-                    if(!Lightmapping.BakeReflectionProbe(probe,file))throw new IOException("Cube capture failed at "+file);
+                    string target=scratch??file;
+                    for(int attempt=0;;attempt++){
+                        if(!Lightmapping.BakeReflectionProbe(probe,target))throw new IOException("Cube capture failed at "+file);
+                        if(!city)break;
+                        try{ValidateNightCapture(target,probe.resolution);break;}
+                        catch(InvalidDataException e) when(attempt==0){
+                            Debug.LogWarning($"Retrying reflection {key}. {e.Message}");
+                        }
+                    }
+                    if(city){
+                        if(File.Exists(file))File.Copy(target,file,true);
+                        else if(!AssetDatabase.CopyAsset(target,file))throw new IOException("Could not install "+file);
+                    }
                     AssetDatabase.ImportAsset(file,ImportAssetOptions.ForceSynchronousImport);
                 }
                 var cube=AssetDatabase.LoadAssetAtPath<Cubemap>(file);
@@ -127,12 +186,24 @@ public static class CircuitReflectionBake {
                     AddProbe("street-"+station,"Street "+station,line[index]);
                 }
             }
+            complete=true;
         }finally{
             if(capture){
+                if(scratch!=null && File.Exists(scratch))AssetDatabase.DeleteAsset(scratch);
+                foreach(var r in hiddenRenderers)if(r)r.forceRenderingOff=false;
+                foreach(var l in hiddenLights)if(l)l.enabled=true;
+                foreach(var p in hiddenProbes)if(p)p.enabled=true;
+                ShaderUtil.allowAsyncCompilation=asyncShaders;
                 for(int i=0;i<surfaces.Length;i++)GameObjectUtility.SetStaticEditorFlags(surfaces[i],flags[i]);
                 foreach(var probe in root.GetComponentsInChildren<ReflectionProbe>())probe.enabled=true;
                 RenderSettings.defaultReflectionMode=defaultMode;
                 RenderSettings.customReflectionTexture=defaultTexture;
+            }
+            if(complete){
+                if(existing)UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            }else{
+                UnityEngine.Object.DestroyImmediate(root.gameObject);
+                if(existing)existing.gameObject.SetActive(oldGroupActive);
             }
         }
         if(firstCapture){

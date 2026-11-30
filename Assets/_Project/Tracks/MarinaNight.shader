@@ -5,10 +5,12 @@ Shader "Apex/Marina Night" {
         _Aggregate ("Asphalt aggregate", 2D) = "gray" {}
         _WearSurvey ("Rubber, repair patches, moisture and sealed joints", 2D) = "gray" {}
         [NoScaleOffset] _MediaSources ("Visible media facades along the racing line", 2D) = "black" {}
-        [Normal] _RoadNormal ("Aggregate normal", 2D) = "bump" {}
+        [NoScaleOffset] _AsphaltRelief ("Aggregate face slope (RG) and exposure (B)", 2D) = "gray" {}
         [HideInInspector] _LandingLight ("Ferry landing light", Vector)=(0,0,0,0)
         [HideInInspector] _ChannelLightA ("Inner channel light", Vector)=(0,0,0,0)
         [HideInInspector] _ChannelLightB ("Outer channel light", Vector)=(0,0,0,0)
+        [HideInInspector][NoScaleOffset] _ChannelSignals ("Nearby channel markers", 2D)="black" {}
+        [HideInInspector] _ChannelRange ("Channel reflection bounds", Vector)=(0,0,0,0)
         [HideInInspector] _InnerBuoyTiming ("Inner buoy period phase duration", Vector)=(3,.4,.65,0)
         [HideInInspector] _OuterBuoyTiming ("Outer buoy period phase duration", Vector)=(4,1.9,.7,0)
         [HideInInspector] _WheelLights ("Observation wheel", Vector)=(0,0,0,0)
@@ -35,12 +37,14 @@ Shader "Apex/Marina Night" {
             TEXTURE2D(_Artwork); SAMPLER(sampler_Artwork);
             TEXTURE2D(_Aggregate); SAMPLER(sampler_Aggregate);
             TEXTURE2D(_WearSurvey); SAMPLER(sampler_WearSurvey);
+            TEXTURE2D(_ChannelSignals);
             TEXTURE2D(_MediaSources);
-            TEXTURE2D(_RoadNormal); SAMPLER(sampler_RoadNormal);
+            TEXTURE2D(_AsphaltRelief); SAMPLER(sampler_AsphaltRelief);
             CBUFFER_START(UnityPerMaterial)
             float _Surface;
             float4 _MediaSources_TexelSize;
             float4 _LandingLight,_ChannelLightA,_ChannelLightB;
+            float4 _ChannelRange,_ChannelSignals_TexelSize;
             float4 _InnerBuoyTiming,_OuterBuoyTiming;
             float4 _WheelLights,_BlueDome,_RoseDome;
             CBUFFER_END
@@ -51,6 +55,26 @@ Shader "Apex/Marina Night" {
                 float3 halfVector=normalize(delta*rsqrt(d2)+eye+float3(0,.001,0));
                 float nDotH=saturate(dot(normal,halfVector));
                 return source.w*(.22*pow(nDotH,28)+2.4*pow(nDotH,210))/(1+.00078*d2);
+            }
+            float3 ChannelReflections(float3 p,float3 eye,float3 normal){
+                float cell=(p.x-_ChannelRange.x)*_ChannelRange.y;
+                float3 reflected=0;
+                if(cell>=0 && cell<_ChannelSignals_TexelSize.z && _ChannelRange.w>0){
+                    [loop]for(int k=0;k<(int)_ChannelRange.w;k++){
+                        float4 lamp=LOAD_TEXTURE2D(_ChannelSignals,int2((int)cell,k));
+                        if(abs(lamp.w)<.5)break;
+                        float2 delta=lamp.xz-p.xz;
+                        float weight=saturate(1-dot(delta,delta)/(_ChannelRange.z*_ChannelRange.z));
+                        if(weight>0){
+                            bool port=lamp.w<0;
+                            float3 timing=port?_OuterBuoyTiming.xyz:_InnerBuoyTiming.xyz;
+                            float flash=MarinaBuoyPulse(_Time.y+abs(lamp.w)-1,timing);
+                            float3 tint=port?float3(1,.035,.018):float3(.025,.92,.13);
+                            reflected+=tint*flash*smoothstep(0,.64,weight)*HarbourGlint(float4(lamp.xyz,1),p,eye,normal);
+                        }
+                    }
+                }
+                return reflected;
             }
             // Angular footprint of a lit facade reflected in the local wave facet.
             // Broader than a buoy lamp and fades as its apparent size decreases.
@@ -120,48 +144,68 @@ Shader "Apex/Marina Night" {
                     float2 xy=p.xz;
                     float4 survey=SAMPLE_TEXTURE2D(_WearSurvey,sampler_WearSurvey,float2(i.uv.x,i.uv.y/4450.0));
                     float rubber=survey.r,repair=survey.g,wet=survey.b,tar=survey.a;
-                    float2 tex=xy*.80;
-                    float3 chippings=SAMPLE_TEXTURE2D(_Aggregate,sampler_Aggregate,tex).rgb;
+                    float2 tex=xy*.54;
+                    // At a grazing angle a distant pixel covers a long strip of pavement.
+                    // Average those unresolved stone faces before evaluating their highlights.
+                    float farRoad=smoothstep(21,39,distance(p,_WorldSpaceCameraPos));
+                    float fineMip=1.7*farRoad;
+                    float3 chippings=SAMPLE_TEXTURE2D_BIAS(_Aggregate,sampler_Aggregate,tex,fineMip).rgb;
                     #if defined(UNITY_COLORSPACE_GAMMA)
                     chippings=SRGBToLinear(chippings);
                     #endif
-                    float aggregate=dot(chippings,float3(.2126,.7152,.0722));
-                    float2 grit=UnpackNormal(SAMPLE_TEXTURE2D(_RoadNormal,sampler_RoadNormal,tex)).xy;
-                    float waterFilm=smoothstep(.12,.66,wet);
-                    // Polished binder smooths microrelief. The survey puts new aggregate and
-                    // bitumen seams in repaired parcels without additional geometry or draw calls.
-                    grit*=1-.52*rubber-.24*repair;
+                    float3 chip=SAMPLE_TEXTURE2D_BIAS(_AsphaltRelief,sampler_AsphaltRelief,tex,fineMip).rgb;
+                    // The first sample resolves individual stones. Rotated clusters retain
+                    // the coarser paving texture visible a few car lengths ahead. Both
+                    // are world-anchored mipmapped signals, including their specular masks.
+                    float2x2 turn=float2x2(.8,-.6,.6,.8);
+                    float3 cluster=SAMPLE_TEXTURE2D_BIAS(_AsphaltRelief,sampler_AsphaltRelief,
+                        mul(turn,xy)*.081+float2(.31,.17),.85*farRoad).rgb;
+                    float2 slope=(2*chip.rg-1)*lerp(1,.08,farRoad)
+                        +.34*mul(2*cluster.rg-1,turn)*lerp(1,.42,farRoad);
+                    slope*=1-.43*rubber-.29*repair;
+                    float exposed=lerp(.65*chip.b+.35*cluster.b,.5+.16*(cluster.b-.5),farRoad);
+                    // Wet pores darken first; a connected reflective film only forms
+                    // in wetter depressions. Raised chips interrupt the reflected lamp.
+                    float damp=saturate(wet*1.32);
+                    float waterFilm=smoothstep(.42,.82,wet+.22*(.5-exposed));
                     float3 spill=MarinaSpill(xy);
-                    float3 coarse=float3(.027,.033,.040)+chippings*float3(.74,.79,.85);
-                    float3 fresh=float3(.015,.020,.027)+chippings*.34;
-                    float3 base=lerp(coarse,fresh,repair)*(.58-.42*waterFilm)*(1-.31*rubber)*(1-.45*tar);
+                    float3 coarse=float3(.020,.023,.027)+chippings*float3(.83,.86,.89);
+                    float3 fresh=float3(.013,.016,.019)+chippings*.47;
+                    float3 base=lerp(coarse,fresh,repair)*lerp(.86,1.22,cluster.b)
+                        *lerp(.84,.39,damp)*(1-.26*rubber)*(1-.44*tar);
                     // Shadow map occludes direct light at contact even under the unlit emissive scenery.
                     float sun=GetMainLight(TransformWorldToShadowCoord(p)).shadowAttenuation;
-                    col=base*((float3(.055,.071,.107)+spill*(.53+.27*sun))*(.54+.46*sun)+ApexHeadlight(p,n));
+                    float3 grainNormal=normalize(n+float3(slope.x,0,slope.y)*.46);
+                    col=base*((float3(.082,.094,.113)+spill*(.67+.30*sun))*(.54+.46*sun)+ApexHeadlight(p,grainNormal));
                     float3 tangent=normalize(float3(ddy(i.uv.x)*ddx(p.x)-ddx(i.uv.x)*ddy(p.x),0,ddy(i.uv.x)*ddx(p.z)-ddx(i.uv.x)*ddy(p.z))+float3(.000001,0,0));
-                    float3 lens=normalize(eye+float3(grit.x,0,grit.y)*lerp(.16,.04,waterFilm));
                     float fres=pow(1-saturate(eye.y),3);
-                    float relief=lerp(.14,.035,waterFilm);
-                    float3 coatNormal=normalize(float3(grit.x*relief,1,grit.y*relief));
-                    float roughness=clamp(.50-.34*waterFilm-.065*repair-.06*tar,.09,.54);
+                    float2 coatSlope=slope*lerp(.32,.095,waterFilm);
+                    float3 coatNormal=normalize(n+float3(coatSlope.x,0,coatSlope.y));
+                    float3 lens=normalize(eye-2*float3(coatSlope.x,0,coatSlope.y));
+                    float roughness=clamp(lerp(.75,.29,waterFilm)+.12*(exposed-.5)-.055*repair-.065*tar+.075*farRoad,.20,.89);
                     float3 reflected=reflect(-eye,coatNormal);
                     float3 skyline=GlossyEnvironmentReflection(reflected,p,roughness,1,GetNormalizedScreenSpaceUV(i.clip));
-                    col+=skyline*(.034+.82*fres)*lerp(.10,1,waterFilm);
+                    col+=skyline*(.025+.74*fres)*lerp(.12,.88,waterFilm);
                     if(waterFilm>.035 && _MediaSources_TexelSize.z>4){
                         int cell=min((int)(i.uv.y/4450.0*_MediaSources_TexelSize.z),(int)_MediaSources_TexelSize.z-1);
-                        float3 signage=MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,0,p,reflected,lerp(5.9,3.1,waterFilm))
-                            +MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,3,p,reflected,lerp(5.9,3.1,waterFilm));
-                        col+=signage*(.18+1.05*fres)*waterFilm*waterFilm;
+                        float mip=lerp(6.3,3.6,waterFilm)+.80*farRoad;
+                        float3 signage=MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,0,p,reflected,mip)
+                            +MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,3,p,reflected,mip);
+                        col+=signage*(.13+.92*fres)*waterFilm*waterFilm;
                     }
                     if(_MarinaLampCount>0) {
                         int id=(int)floor(i.uv.y/32);
                         float3 sheen=0;
                         [unroll] for(int k=-2;k<=2;k++)
-                            sheen+=MarinaGlint(MarinaEmitter(id+k,0),p,lens,tangent,waterFilm,aggregate);
-                        sheen+=MarinaGlint(MarinaEmitter(id,1),p,lens,tangent,waterFilm,aggregate);
-                        sheen+=MarinaGlint(MarinaEmitter(id,2),p,lens,tangent,waterFilm,aggregate);
-                        col+=sheen*(.28+.85*fres)*(.45+.55*sun);
+                            sheen+=MarinaGlint(MarinaEmitter(id+k,0),p,lens,tangent,waterFilm,1-exposed);
+                        sheen+=MarinaGlint(MarinaEmitter(id,1),p,lens,tangent,waterFilm,1-exposed);
+                        sheen+=MarinaGlint(MarinaEmitter(id,2),p,lens,tangent,waterFilm,1-exposed);
+                        col+=sheen*(.25+.80*fres)*lerp(.48,.93,waterFilm)*(.45+.55*sun);
                     }
+                    // Keep large grazing highlights below the luminance of the nearby
+                    // fixture. The shoulder preserves hue and leaves dark asphalt intact.
+                    float reflectedLuma=dot(col,float3(.2126,.7152,.0722));
+                    col/=1+farRoad*3.2*max(0,reflectedLuma-.085);
                 } else if (_Surface>1.5 && _Surface<2.5) {
                     float2 xy=p.xz;
                     float t=_Time.y;
@@ -189,7 +233,8 @@ Shader "Apex/Marina Night" {
                     col+=float3(.26,.41,.57)*pow(saturate(dot(refl,normalize(float3(-.50,.32,-.70)))),100);
                     col+=float3(1,.55,.19)*HarbourGlint(_LandingLight,p,eye,wn)
                         +float3(.025,.92,.13)*MarinaBuoyPulse(_Time.y,_InnerBuoyTiming.xyz)*HarbourGlint(_ChannelLightA,p,eye,wn)
-                        +float3(1,.035,.018)*MarinaBuoyPulse(_Time.y,_OuterBuoyTiming.xyz)*HarbourGlint(_ChannelLightB,p,eye,wn);
+                        +float3(1,.035,.018)*MarinaBuoyPulse(_Time.y,_OuterBuoyTiming.xyz)*HarbourGlint(_ChannelLightB,p,eye,wn)
+                        +ChannelReflections(p,eye,wn);
                     col+=fres*(float3(.036,.41,.81)*WaterfrontReflection(_WheelLights,p,refl,39,63)
                         +float3(.03,.52,.91)*WaterfrontReflection(_BlueDome,p,refl,19,5)
                         +float3(.88,.046,.32)*WaterfrontReflection(_RoseDome,p,refl,19,5));

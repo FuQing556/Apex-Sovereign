@@ -22,7 +22,7 @@ namespace Apex {
             public bool grounded;
             public RoadCover cover;
             public Vector3 origin;
-            public float amount, carry;
+            public float amount, carry, recentScrubMetres;
             public uint sequence;
         }
         Trail[] trails;
@@ -89,11 +89,25 @@ namespace Apex {
                 var origin=point+normal*.06f;
                 float travelled=Vector3.Distance(trail.origin,origin);
                 bool grass=contact.cover==RoadCover.Grass;
-                float target=Mathf.InverseLerp(onsetMetresPerSecond,fullPlumeMetresPerSecond,contact.slip);
-                if(grass)target=Mathf.Max(target,.45f*Mathf.InverseLerp(3,22,speed));
                 if(discontinuity || !trail.grounded || trail.cover!=contact.cover || travelled>1f+speed*dt*1.8f){
                     trail=new Trail{grounded=true,cover=contact.cover,origin=origin,sequence=(uint)(53*i)};
                     travelled=0;
+                }
+                var alongGround=Vector3.ProjectOnPlane(velocity,normal);
+                float groundSpeed=alongGround.magnitude;
+                float target=Mathf.InverseLerp(onsetMetresPerSecond,fullPlumeMetresPerSecond,contact.slip);
+                if(grass){
+                    target=Mathf.Max(target,.45f*Mathf.InverseLerp(3,22,groundSpeed));
+                }else{
+                    // A brief spin as the clutch bites scuffs the tread before it
+                    // produces a visible cloud. A sustained stationary burnout still smokes.
+                    const float memorySeconds=.40f;
+                    float excess=Mathf.Max(0,contact.slip-onsetMetresPerSecond);
+                    float blend=1-Mathf.Exp(-dt/memorySeconds);
+                    trail.recentScrubMetres=Mathf.Lerp(trail.recentScrubMetres,excess*memorySeconds,blend);
+                    float sustained=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.38f,2.5f,trail.recentScrubMetres));
+                    float rolling=Mathf.SmoothStep(0,1,Mathf.InverseLerp(10,21,groundSpeed));
+                    target*=Mathf.Lerp(sustained,1,rolling);
                 }
                 float responseTime=target>trail.amount?.045f:.095f;
                 trail.amount=Mathf.Lerp(trail.amount,target,1-Mathf.Exp(-dt/responseTime));
@@ -103,6 +117,9 @@ namespace Apex {
                 float budget=Mathf.Min(Mathf.Max(timeBudget,spaceBudget),particlesPerSecond*MaxRateMultiplier*dt);
                 int count=Mathf.FloorToInt(trail.carry+budget);
                 Color colour=grass?dustColour:rubberColour;
+                // Reduce the parcel itself for weak low-speed scuffs as well as its emission rate.
+                float wisp=grass?0:1-Mathf.Max(Mathf.InverseLerp(10,21,groundSpeed),Mathf.InverseLerp(.12f,.72f,trail.amount));
+                colour.a*=Mathf.Lerp(1,.42f,wisp);
                 // More, softer billboards preserve density when the car covers a long distance per frame.
                 colour.a*=Mathf.Lerp(.27f,1f,budget>0?timeBudget/budget:0);
                 var outward=car.transform.right*(i%2==0?-1:1);
@@ -117,12 +134,13 @@ namespace Apex {
                     // rubber smoke rises and folds across the wake as the tyres move on.
                     float lift=grass?.28f+.49f*curl:.44f+(.64f+.61f*curl)*trail.amount;
                     float splay=(grass?.62f:1.05f)*Mathf.Lerp(.2f,1.55f,curl)*Mathf.Clamp01(speed/11f);
-                    var drift=velocity*(.045f+.065f*variation)+normal*lift+across*splay;
+                    var drift=alongGround*(.045f+.065f*variation)+normal*lift+across*splay;
                     float startSize=(grass?1.02f:1.06f)+trail.amount*(grass?.58f:1.12f);
+                    startSize*=Mathf.Lerp(1,.47f,wisp);
                     var p=new ParticleSystem.EmitParams {
                         position=Vector3.Lerp(trail.origin,origin,fraction)+drift*age,
                         velocity=drift,startSize=startSize*Mathf.Lerp(.84f,1.16f,variation),
-                        startLifetime=Mathf.Lerp(grass?.74f:.92f,grass?1.31f:MaxLifetime,trail.amount)*Mathf.Lerp(.90f,1f,curl)-age,
+                        startLifetime=Mathf.Lerp(grass?.74f:.92f,grass?1.31f:MaxLifetime,trail.amount)*Mathf.Lerp(.90f,1f,curl)*Mathf.Lerp(1,.55f,wisp)-age,
                         startColor=colour
                     };
                     smoke.Emit(p,1);

@@ -35,8 +35,8 @@ Material:
         m_Texture: {fileID: 2800000, guid: 771c023e28eb91245b090e4f3756452b, type: 2}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
-    - _RoadNormal:
-        m_Texture: {fileID: 2800000, guid: db1bab3c93cf55844ba7d10541849678, type: 3}
+    - _AsphaltRelief:
+        m_Texture: {fileID: 2800000, guid: 0b724947111648fcba1407d74e4f0c2a, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _WearSurvey:

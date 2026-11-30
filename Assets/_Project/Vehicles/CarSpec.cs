@@ -24,6 +24,10 @@ public class CarSpec : ScriptableObject {
     public float steerRate=9, returnRate=12, countersteerRate=22;
     [Header("Pedals and road grip (m/s, per second, N m)")]
     public float directionThreshold=.18f, reverseLimit=9, pedalRise=3, pedalRelease=5, coastTorque=36;
+    [Tooltip("Reverse manoeuvring acceleration demand (m/s²). Zero retains the normal pedal response below the reverse speed governor.")]
+    [Min(0)] public float reverseManoeuvreAcceleration;
+    [Tooltip("Time horizon (seconds) used to taper engine torque near the reversing speed limit.")]
+    [Min(.05f)] public float reverseApproachSeconds=.35f;
     public float longitudinalGrip=1.45f, lateralGrip=1.28f;
     [Header("Steering assistance (degrees, seconds)")]
     [Min(0)] public float gripSlipAllowance=7, driftSlipAllowance=14, slipSteerGain=2.5f, yawPreview=.22f;

@@ -9,13 +9,13 @@ namespace Apex.Editor {
 internal sealed class MarinaSignalLights {
     readonly List<Vector3> positions=new(),axes=new();
     readonly List<Vector4> shapes=new();
-    readonly List<Vector3> timing=new();
+    readonly List<Vector4> timing=new();
     readonly List<Color32> colours=new();
     readonly List<int> triangles=new();
     static readonly Vector2[] Corners={new(-1,-1),new(-1,1),new(1,1),new(1,-1)};
 
     internal void Add(Vector3 centre,Color32 ink,float radius,Vector3 axis=default,float halfArc=180f,
-                      float period=0f,float phase=0f,float duration=.55f){
+                      float period=0f,float phase=0f,float duration=.55f,float prominence=1f){
         int first=positions.Count;
         axis.y=0;
         bool sector=halfArc<180f && axis.sqrMagnitude>.0001f;
@@ -24,7 +24,7 @@ internal sealed class MarinaSignalLights {
         foreach(var corner in Corners){
             positions.Add(centre);axes.Add(direction);colours.Add(ink);
             shapes.Add(new Vector4(corner.x,corner.y,radius,cutoff));
-            timing.Add(new Vector3(period,phase,duration));
+            timing.Add(new Vector4(period,phase,duration,prominence));
         }
         triangles.Add(first);triangles.Add(first+1);triangles.Add(first+2);
         triangles.Add(first);triangles.Add(first+2);triangles.Add(first+3);

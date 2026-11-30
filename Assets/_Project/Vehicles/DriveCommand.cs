@@ -74,7 +74,10 @@ public sealed class LocalDriver : IDriver {
         else if(f.left || f.right)keyboardSteering=true;
         command.digitalSteering=keyboardSteering;
         command.keyboardRecovery=keyboardRecovery && keyboardSteering;
-        if(car.spec.competition && car.Speed>car.spec.directionThreshold){
+        // Releasing both pedals at parking speed keeps the selected direction.
+        // A short second tap in R should not ask the gearbox to reopen the clutch.
+        if(car.spec.competition && (car.Speed>car.spec.directionThreshold ||
+            (!f.forward && !f.back && f.padForward==0 && f.padBack==0))){
             bool reverse=car.Reversing;
             float gas=Mathf.Max(f.padForward,f.forward?1:0),back=Mathf.Max(f.padBack,f.back?1:0);
             command.reverse=reverse;

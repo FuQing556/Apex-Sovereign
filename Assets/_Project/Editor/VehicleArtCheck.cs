@@ -54,6 +54,23 @@ namespace Apex.Editor {
                         report.Add($"{cover} {fps} fps: {positions.Count} origins in 19 m, largest gap {largest:F2} m");
                     }
                     if(EmitAt(32,RoadCover.Air,14,false)!=0)throw new InvalidOperationException("Airborne tyre emitted smoke.");
+                    // A brief clutch bite and a sustained burnout can have the same
+                    // peak slip. Check both while the car is creeping in either direction.
+                    foreach(int direction in new[]{1,-1}){
+                        frame.resetGeneration++;frame.velocity=Vector3.forward*(2.5f*direction);frame.speed=2.5f;
+                        float pos=37;int brief=0,held=0;
+                        for(int j=0;j<Mathf.RoundToInt(.50f*fps);j++){
+                            pos+=frame.velocity.z*dt;
+                            brief+=EmitAt(pos,RoadCover.Asphalt,j*dt<.075f?6:0,true);
+                        }
+                        frame.resetGeneration++;
+                        for(int j=0;j<fps;j++){
+                            pos+=frame.velocity.z*dt;
+                            held+=EmitAt(pos,RoadCover.Asphalt,14,true);
+                        }
+                        if(brief!=0 || held<15)throw new InvalidOperationException($"Low-speed smoke at {fps} fps, direction {direction}: brief {brief}, sustained {held}.");
+                        report.Add($"Low-speed {direction} at {fps} fps: brief scrub {brief}, sustained wheelspin {held}.");
+                    }
                     frame.resetGeneration++;
                     int count=EmitAt(120,RoadCover.Asphalt,14,true);
                     for(int i=0;i<count;i++)if(particles[i].position.z<119.9f)throw new InvalidOperationException("Plume crossed a reset.");

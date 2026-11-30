@@ -31,7 +31,7 @@ public static class MarinaNightLightingBake {
         var blade=Artwork("Night market projecting signs",7,"Neon blades");
         var asphalt=MarinaBayBuilder.MaterialAt("Track at night",Night,1);
         asphalt.SetTexture("_Aggregate",Source(folder+"/Street aggregate.png"));
-        asphalt.SetTexture("_RoadNormal",Source("Assets/_Project/Tracks/RidgeArt/AggregateNormal.png"));
+        asphalt.SetTexture("_AsphaltRelief",Source(folder+"/Street aggregate relief.png"));
         asphalt.SetTexture("_WearSurvey",MarinaRoadSurfaceBake.Bake(course,folder));
         EditorUtility.SetDirty(asphalt);
         glass.SetTexture("_OfficeWindows",Source(folder+"/Night offices.png"));EditorUtility.SetDirty(glass);

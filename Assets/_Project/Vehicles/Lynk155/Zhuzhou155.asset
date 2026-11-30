@@ -75,6 +75,8 @@ MonoBehaviour:
   countersteerRate: 22
   directionThreshold: 0.18
   reverseLimit: 9
+  reverseManoeuvreAcceleration: 0
+  reverseApproachSeconds: 0.35
   pedalRise: 3
   pedalRelease: 5
   coastTorque: 36

@@ -251,6 +251,19 @@ public class RaceCar : MonoBehaviour {
         steering=Mathf.MoveTowards(angle,target*lockDegrees,Mathf.Min(normalStep+unwindStep,maxStep))/lockDegrees;
     }
     void FixedUpdate(){wheelFrame=-1;StepDrive(Time.fixedDeltaTime);}
+    float ReverseThrottle(float request,float axleRpm){
+        float radius=wheels[DrivenLeft].radius;
+        float treadSpeed=-axleRpm*(2*Mathf.PI/60)*radius;
+        // A loaded driven axle can outrun the chassis before stored wheel/crank
+        // energy reaches the road. Begin tapering from the faster indication.
+        float reverseSpeed=Mathf.Max(-ForwardSpeed,treadSpeed-1);
+        float acceleration=Mathf.Max(0,(spec.reverseLimit-reverseSpeed)/Mathf.Max(.05f,spec.reverseApproachSeconds));
+        if(spec.reverseManoeuvreAcceleration>0)acceleration=Mathf.Min(acceleration,spec.reverseManoeuvreAcceleration);
+        float rpm=Mathf.Max(spec.idle,EngineRpm);
+        float engineNm=spec.enginePowerMap?spec.enginePowerMap.TorqueNm(rpm):spec.engineNm.Evaluate(rpm);
+        float availableAxleNm=engineNm*spec.gears[0]*spec.finalDrive*spec.efficiency;
+        return Mathf.Min(request,spec.mass*radius*acceleration/Mathf.Max(1,availableAxleNm));
+    }
     bool ShouldUpshift(float shiftRpm,float referenceWheelRpm,float axleRpm,DriveCommand command){
         if(shiftRpm>spec.upshift)return true;
         // Keep the original launch and drift schedule. On a hooked-up straight, small tyre slip
@@ -293,8 +306,9 @@ public class RaceCar : MonoBehaviour {
         bool shifted=oldGear!=Gear || reverse!=Reversing;
         if(reverse!=Reversing || (c.brake>0 && (!setup || c.throttle<=0)))pedal=0;
         Reversing=reverse;
-        pedal=Mathf.MoveTowards(pedal,c.throttle,(c.throttle>pedal?spec.pedalRise:spec.pedalRelease)*dt);
-        if(reverse)pedal*=Mathf.Clamp01((spec.reverseLimit+1+ForwardSpeed));
+        float requestedPedal=reverse && setup?ReverseThrottle(c.throttle,axleRpm):c.throttle;
+        pedal=Mathf.MoveTowards(pedal,requestedPedal,(requestedPedal>pedal?spec.pedalRise:spec.pedalRelease)*dt);
+        if(reverse && !setup)pedal*=Mathf.Clamp01((spec.reverseLimit+1+ForwardSpeed));
         GroundedCount=0;
         Vector3 normal=Vector3.zero;
         bool rearContact=false;
