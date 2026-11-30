@@ -166,9 +166,12 @@ internal sealed class MarinaWaterfront {
             var foot=roof+Vector3.right*s*15+Vector3.forward*z*8;
             if(streets.Clearance(foot)>1){g.Box(foot,1.5f,.34f,1.5f,0x969b9c);g.Beam(foot,foot+up*8,.5f,Steel);}
         }
-        var floatDeck=At(1034,845)+up*(MarinaRiver.WaterY+.65f);g.Box(floatDeck,127,1.1f,56,0x456a60);
+        // The event float is served from the walk directly behind the grandstand.
+        var quayside=river.Bank(At(1034,0).x,false,out _);
+        var floatDeck=quayside-Vector3.forward*60+up*(MarinaRiver.WaterY+.65f);
+        g.Box(floatDeck,127,1.1f,56,0x456a60);
         for(int j=-1;j<=1;j+=2){
-            var land=At(1034+j*42,778);
+            var land=river.Bank(At(1034+j*42,0).x,false,out _)+Vector3.forward*.5f;
             var pontoon=floatDeck+Vector3.right*(j*42*streets.scale)+Vector3.forward*26+up*.55f;
             var cross=Vector3.Cross(up,(pontoon-land).normalized).normalized;
             g.Quad(land-cross*1.3f,pontoon-cross*1.3f,pontoon+cross*1.3f,land+cross*1.3f,0xacadb0);

@@ -72,9 +72,10 @@ public sealed class GridRaceCheck {
                 throw new InvalidOperationException("Player did not receive the garage loadout for the starting car.");
             var p=race.course.grid.InverseTransformPoint(e.car.Chassis.position);
             log.AppendLine($"grid {e.Name} slot={e.slot} x={p.x:F2} z={p.z:F2} livery={e.livery.title}");
-            if(Mathf.Abs(p.x-(e.slot-1.5f)*race.tune.slotSpacing)>.05f || Mathf.Abs(p.z)>.05f)
+            if(!race.course.HasStartingBoxes && (Mathf.Abs(p.x-(e.slot-1.5f)*race.tune.slotSpacing)>.05f || Mathf.Abs(p.z)>.05f))
                 throw new InvalidOperationException("The cars did not spawn abreast.");
         }
+        if(race.course.HasStartingBoxes)log.AppendLine(MarinaGridCheck.Measure(race));
         if(race.entries.Select(e=>e.slot).Distinct().Count()!=4 || race.entries.Select(e=>e.livery.paint).Distinct().Count()!=4)
             throw new InvalidOperationException("Duplicate slot or race livery.");
         foreach(var e in race.entries)foreach(var other in race.entries)if(e.slot<other.slot &&

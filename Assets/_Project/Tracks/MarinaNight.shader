@@ -5,6 +5,9 @@ Shader "Apex/Marina Night" {
         _Aggregate ("Asphalt aggregate", 2D) = "gray" {}
         _WearSurvey ("Rubber, repair patches, moisture and sealed joints", 2D) = "gray" {}
         [Normal] _RoadNormal ("Aggregate normal", 2D) = "bump" {}
+        [HideInInspector] _LandingLight ("Ferry landing light", Vector)=(0,0,0,0)
+        [HideInInspector] _ChannelLightA ("Inner channel light", Vector)=(0,0,0,0)
+        [HideInInspector] _ChannelLightB ("Outer channel light", Vector)=(0,0,0,0)
     }
     SubShader {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
@@ -27,7 +30,30 @@ Shader "Apex/Marina Night" {
             TEXTURE2D(_RoadNormal); SAMPLER(sampler_RoadNormal);
             CBUFFER_START(UnityPerMaterial)
             float _Surface;
+            float4 _LandingLight,_ChannelLightA,_ChannelLightB;
             CBUFFER_END
+            float4 _MarinaYachtWakeA,_MarinaYachtWakeB;
+            float HarbourGlint(float4 source,float3 waterPosition,float3 eye,float3 normal) {
+                float3 delta=source.xyz-waterPosition;
+                float d2=max(dot(delta,delta),.04);
+                float3 halfVector=normalize(delta*rsqrt(d2)+eye+float3(0,.001,0));
+                float nDotH=saturate(dot(normal,halfVector));
+                return source.w*(.22*pow(nDotH,28)+2.4*pow(nDotH,210))/(1+.00078*d2);
+            }
+            // Filter each train at its own oblique pixel footprint. Long swells
+            // remain visible past the moorings after short wind chop has averaged out.
+            float2 WaterSlope(float2 axis,float phase,float steepness){
+                return axis*(steepness*cos(phase)*(1-smoothstep(.72,3.14,fwidth(phase))));
+            }
+            float YachtWake(float4 yacht,float2 xy){
+                float2 offset=xy-yacht.xy,heading=yacht.zw;
+                float aft=-dot(offset,heading);
+                float abeam=abs(dot(offset,float2(-heading.y,heading.x)));
+                float crest=abeam-max(0,aft-3)*.24-.85;
+                float aa=clamp(fwidth(crest)*.6,.32,2.5);
+                float lip=1-smoothstep(.24,.32+aa,abs(crest));
+                return lip*smoothstep(3,7,aft)*(1-smoothstep(10,31,aft))*dot(heading,heading);
+            }
             struct In { float4 positionOS:POSITION; float3 normalOS:NORMAL; half4 color:COLOR; float2 uv:TEXCOORD0; float2 shelter:TEXCOORD2; };
             struct Out { float4 clip:SV_POSITION; float3 w:TEXCOORD0; half4 ink:COLOR; float2 uv:TEXCOORD1; float3 normal:TEXCOORD2; half2 ambient:TEXCOORD3; };
             Out Vert(In i) {
@@ -35,7 +61,8 @@ Shader "Apex/Marina Night" {
                 o.w=TransformObjectToWorld(i.positionOS.xyz);
                 o.clip=TransformWorldToHClip(o.w);
                 o.normal=TransformObjectToWorldNormal(i.normalOS);
-                o.ink=i.color; o.uv=i.uv; o.ambient=half2(1-.72*saturate(i.shelter.x),i.shelter.y);
+                o.ink=i.color; o.uv=i.uv;
+                o.ambient=_Surface<-.5?half2(1,0):half2(1-.72*saturate(i.shelter.x),i.shelter.y);
                 return o;
             }
             half4 Frag(Out i):SV_Target {
@@ -97,21 +124,34 @@ Shader "Apex/Marina Night" {
                     }
                 } else if (_Surface>1.5 && _Surface<2.5) {
                     float2 xy=p.xz;
-                    float t=_Time.y*.63;
-                    float a=dot(xy,float2(.18,.46))+t,b=dot(xy,float2(.57,-.29))-t*.8;
-                    float ripple=sin(a+.7*sin(b*.53))+sin(b)*.55;
-                    float3 wn=normalize(float3(.053*cos(a)+.04*cos(b),1,.08*cos(a)-.029*cos(b)));
+                    float t=_Time.y;
+                    float warp=sin(dot(xy,float2(.054,-.033))+t*.19);
+                    float swell=dot(xy,float2(.295,.255))+warp*.87-t*.74;
+                    float crossing=dot(xy,float2(.22,-.68))-.54*sin(swell*.54)+t*1.05;
+                    float chop=dot(xy,float2(1.43,.93))+warp*1.66-t*1.58;
+                    float capillary=dot(xy,float2(-1.24,2.70))+.82*sin(crossing*.81)+t*2.34;
+                    float2 slope=WaterSlope(float2(.76,.65),swell,.091)
+                        +WaterSlope(float2(.31,-.95),crossing,.064)
+                        +WaterSlope(float2(.84,.54),chop,.048)
+                        +WaterSlope(float2(-.42,.91),capillary,.028);
+                    float3 wn=normalize(float3(-slope.x,1,-slope.y));
                     float3 refl=reflect(-eye,wn);
-                    float shore=pow(1-saturate(min(i.uv.x,1-i.uv.x)*2),1.7);
-                    float2 banks=float2(xy.x+refl.x*46+ripple*1.9,xy.y+refl.z*50);
-                    float3 lit=MarinaSpill(banks);
-                    float windows=MarinaNoise(float2(banks.x*.18,0));
-                    float3 warm=lerp(float3(.02,.30,.49),float3(.78,.21,.09),MarinaNoise(float2(banks.x*.039,5)));
-                    col=lerp(float3(.003,.019,.029),float3(.017,.052,.086),pow(1-saturate(dot(wn,eye)),3));
-                    float3 shoreReflection=GlossyEnvironmentReflection(refl,p,.21,1,GetNormalizedScreenSpaceUV(i.clip));
-                    col+=shoreReflection*(.18+.49*pow(1-saturate(dot(wn,eye)),3));
-                    col+=(lit*.48+warm*pow(windows,4)*shore)*(.22+.66*smoothstep(-.6,1.3,ripple));
-                    col+=float3(.28,.39,.50)*pow(saturate(dot(refl,normalize(float3(-.50,.32,-.70)))),110);
+                    float fres=.025+.975*pow(1-saturate(dot(wn,eye)),5);
+                    float openSky=smoothstep(-.05,.36,refl.y);
+                    float tide=.5+.5*sin(swell+.42*sin(crossing));
+                    float3 body=lerp(float3(.003,.024,.043),float3(.007,.075,.088),tide);
+                    float3 skyline=GlossyEnvironmentReflection(refl,p,.105,1,GetNormalizedScreenSpaceUV(i.clip));
+                    // Split the low horizon and the blue vault. Break up reflections at
+                    // their wave normals instead of drawing horizontal window stripes.
+                    float3 reflected=lerp(float3(.012,.041,.068),float3(.044,.155,.239),openSky);
+                    reflected+=min(skyline,float3(2.5,2.5,2.5))*float3(.36,.49,.64);
+                    col=lerp(body,reflected,fres);
+                    col+=float3(.26,.41,.57)*pow(saturate(dot(refl,normalize(float3(-.50,.32,-.70)))),100);
+                    col+=float3(1,.55,.19)*HarbourGlint(_LandingLight,p,eye,wn)
+                        +float3(.06,.88,.81)*HarbourGlint(_ChannelLightA,p,eye,wn)
+                        +float3(1,.12,.18)*HarbourGlint(_ChannelLightB,p,eye,wn);
+                    float wake=YachtWake(_MarinaYachtWakeA,xy)+YachtWake(_MarinaYachtWakeB,xy);
+                    col+=float3(.048,.102,.118)*wake*(.36+.64*tide);
                 } else {
                     float3 spill=MarinaSpill(p.xz)*exp(-max(0,p.y-4)*.045);
                     float orient=.58+.36*saturate(dot(n,normalize(float3(-.45,.7,.52))));

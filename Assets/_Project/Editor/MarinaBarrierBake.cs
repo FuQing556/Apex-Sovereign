@@ -17,7 +17,7 @@ public static class MarinaBarrierBake {
         var material=MarinaBayBuilder.MaterialAt("Precast crash barrier","Apex/Marina Precast Barrier");
         material.SetTexture("_Concrete",texture);EditorUtility.SetDirty(material);
         var wall=course.transform.Find("Concrete race barriers");
-        var mesh=wall.GetComponent<MeshFilter>().sharedMesh;
+        var mesh=wall.GetComponent<MeshCollider>().sharedMesh;
         wall.GetComponent<MeshRenderer>().sharedMaterial=material;
         int n=course.mapCenterline.Length;
         if(mesh.vertexCount!=n*24)throw new InvalidOperationException("Marina barrier topology no longer matches road sections.");
@@ -31,6 +31,7 @@ public static class MarinaBarrierBake {
             uv[index]=new Vector2((i+(far?1:0))*ds,vertices[index].y);
         }
         mesh.uv=uv;EditorUtility.SetDirty(mesh);
+        MarinaQuayRail.Install(course,mesh,Folder);
         // Earlier baked snapshots have blue, red and teal boxes bolted along nearly
         // the whole wall. Only these exact colours belong to the redundant boxes.
         var street=course.transform.Find("Floodlight gantries fencing and paint").GetComponent<MeshFilter>().sharedMesh;

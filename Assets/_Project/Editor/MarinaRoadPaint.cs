@@ -71,7 +71,7 @@ internal sealed class MarinaRoadPaint {
         // actual forward vector rather than a perpendicular at a nearby sample.
         var start=course.gates[0];
         for(int i=1;i<=16;i++){
-            int side=i%2==0?1:-1;var p=start.position-start.forward*(i*6)+start.right*(side*3)+Vector3.up*.009f;
+            int side=i%2==0?1:-1;var p=course.StartingBoxFront(i-1)+Vector3.up*.009f;
             void Mark(float x,float z,float w,float h,int tile,int color){
                 var mid=p+start.right*x+start.forward*z;
                 var r=start.right*(w/2);var f=start.forward*(h/2);

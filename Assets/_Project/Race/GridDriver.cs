@@ -8,6 +8,7 @@ public sealed class GridDriver:IDriver {
     readonly GridRaceSettings tune;
     readonly Style style;
     readonly float[] speedPlan;
+    readonly float launchLane;
     float lane,idle,reverseFor,recoverySteer,slideAge,cooldown;
     int slideSign;
     GridEntry passTarget;
@@ -16,6 +17,9 @@ public sealed class GridDriver:IDriver {
     public GridEntry Pursuing{get;private set;}
     public GridDriver(GridRace race,GridEntry self){
         this.race=race;this.self=self;tune=race.tune;
+        launchLane=race.course.HasStartingBoxes?race.route.Offset(self.car.Chassis.position,self.station):
+            (self.slot-1.5f)*tune.slotSpacing;
+        if(race.course.HasStartingBoxes)lane=launchLane;
         bool touring=self.car.spec.gridDrivingProfile==GridDrivingProfile.Lynk155;
         switch(self.role){
             case GridRole.Hunter: style=touring?Style.FrontHunter:Style.RearHunter;break;
@@ -64,7 +68,10 @@ public sealed class GridDriver:IDriver {
         // Leave room on entry, then turn in late to preserve speed on the driven front tyres.
         if(style==Style.FrontLine && Mathf.Abs(bend)>route.driftCurvature*.5f && Mathf.Abs(bend)>Mathf.Abs(route.Bend(s))+.001f)
             desiredLane=-Mathf.Sign(bend)*1.2f;
-        if(self.passed==0)desiredLane=(self.slot-1.5f)*tune.slotSpacing*Mathf.Clamp01(1-s/60);
+        if(self.passed==0){
+            float travel=race.course.HasStartingBoxes?route.Delta(s,route.Gate(0)):s;
+            desiredLane=launchLane*Mathf.Clamp01(1-travel/60);
+        }
         bool attack=false;
         if(style==Style.FrontHunter)ChoosePassingLane(s,bend,ref desiredLane);
         if(style==Style.RearHunter && Pursuing!=null){

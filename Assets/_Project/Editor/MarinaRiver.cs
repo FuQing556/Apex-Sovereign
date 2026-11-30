@@ -8,6 +8,7 @@ namespace Apex.Editor {
 internal sealed class MarinaRiver {
     public const float LandY=-.085f, WaterY=-4.1f;
     readonly List<Vector3> north=new(),south=new();
+    readonly List<Vector3> shoreRoad=new();
     public const float BridgeLength=152;
     public readonly int bridgeStation;
     public readonly Vector3 bridgeForward;
@@ -25,17 +26,64 @@ internal sealed class MarinaRiver {
         Add(671,775,1370);Add(784,751,1431);Add(864,775,1450);Add(937,784,1460);
         Add(1141,796,1416);Add(1302,805,1310);Add(1545,823,1164);Add(1715,832,1060);
         Add(2080,849,970);Add(6000,849,970);
+        ShapeWaterfront(map);
     }
     void Add(float x,float ny,float sy){north.Add(streets.At(x,ny));south.Add(streets.At(x,sy));}
-    public Vector3 Bank(float worldX,bool farBank,out Vector3 east){
-        var bank=farBank?south:north;
-        int i=0;
-        while(i<bank.Count-2 && worldX>bank[i+1].x)i++;
+    // The old shore ran behind a strip of city blocks. Cut a quay alongside the race
+    // boulevard; the last seven metres beyond the asphalt are the wall, kerb and walk.
+    // The ship channel and the bridge abutments stay on their original survey.
+    void ShapeWaterfront(MarinaStreets map){
+        const int approach=1106,begin=1142,end=1458,depart=1478;
+        var near=new List<Vector3>(north);var far=new List<Vector3>(south);
+        var shaped=new List<Vector3>();
+        for(int i=approach;i<=depart;i+=4){
+            var centre=map.main[i];
+            var right=Vector3.Cross(Vector3.up,Forward(map.main,i));
+            // The outer bank of the estuary bend is a short quay head. At its
+            // narrowest it still supports the entire 3.55 m race footway.
+            float pocket=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1166,1186,i))*
+                         Mathf.SmoothStep(0,1,Mathf.InverseLerp(1258,1228,i));
+            float headland=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1414,1442,i))*
+                           Mathf.SmoothStep(0,1,Mathf.InverseLerp(1474,1454,i));
+            pocket=Mathf.Max(pocket,headland);
+            var edge=centre+right*(map.Width(centre)*.5f+Mathf.Lerp(7.5f,4.3f,pocket));
+            float weight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(approach,begin,i))*
+                         Mathf.SmoothStep(0,1,Mathf.InverseLerp(depart,end,i));
+            var oldBank=Sample(near,edge.x,out _);
+            shaped.Add(Vector3.Lerp(oldBank,edge,weight));
+            shoreRoad.Add(centre);
+        }
+        var xs=new SortedSet<float>();
+        foreach(var p in near)xs.Add(p.x);
+        foreach(var p in shaped)xs.Add(p.x);
+        north.Clear();south.Clear();
+        foreach(float x in xs){
+            bool modified=x>=shaped[0].x && x<=shaped[shaped.Count-1].x;
+            north.Add(Sample(modified?shaped:near,x,out _));
+            south.Add(Sample(far,x,out _));
+        }
+    }
+    static int Span(List<Vector3> bank,float x){
+        int lo=0,hi=bank.Count-1;
+        while(hi-lo>1){
+            int middle=(lo+hi)/2;
+            if(bank[middle].x<x)lo=middle;else hi=middle;
+        }
+        return lo;
+    }
+    static Vector3 Sample(List<Vector3> bank,float worldX,out Vector3 east){
+        int i=Span(bank,worldX);
         var a=bank[i];var b=bank[i+1];east=(b-a).normalized;
         return Vector3.LerpUnclamped(a,b,(worldX-a.x)/(b.x-a.x));
     }
+    public Vector3 Bank(float worldX,bool farBank,out Vector3 east)=>Sample(farBank?south:north,worldX,out east);
+    public bool WaterfrontSightline(Vector3 p){
+        if(p.x<shoreRoad[0].x || p.x>shoreRoad[shoreRoad.Count-1].x)return false;
+        return p.z<Sample(shoreRoad,p.x,out _).z && p.z>=Bank(p.x,false,out _).z-1f;
+    }
     public bool Dry(Vector3 p,float setback=0){
-        for(int i=0;i<north.Count-1;i++){
+        int first=Span(north,p.x-setback),last=Span(north,p.x+setback);
+        for(int i=first;i<=last;i++){
             var a=north[i];var b=north[i+1];var c=south[i];var d=south[i+1];
             if(p.x>=a.x && p.x<=b.x){
                 float t=(p.x-a.x)/(b.x-a.x);
@@ -60,17 +108,20 @@ internal sealed class MarinaRiver {
     }
     public IEnumerable<(Vector3 edge,Vector3 direction,Vector3 inland)> Promenade(){
         foreach(var bank in new[]{north,south}){
+            const float spacing=23;
+            float next=spacing*.5f;
             for(int i=0;i<bank.Count-1;i++){
                 var a=bank[i];var b=bank[i+1];var f=(b-a).normalized;
                 if(bank==south)f=-f;
                 var inland=Vector3.Cross(f,Vector3.up);
-                int count=Mathf.FloorToInt(Vector3.Distance(a,b)/23);
-                for(int k=0;k<count;k++){
-                    var edge=Vector3.Lerp(a,b,(k+.5f)/count);
+                float length=Vector3.Distance(a,b);
+                for(;next<length;next+=spacing){
+                    var edge=Vector3.Lerp(a,b,next/length);
                     if(edge.x<streets.At(198,0).x || edge.x>streets.At(1290,0).x ||
                         UnderDeck(edge+inland*4) || streets.Clearance(edge+inland*4)<12)continue;
                     yield return (edge,f,inland);
                 }
+                next-=length;
             }
         }
     }
@@ -84,7 +135,7 @@ internal sealed class MarinaRiver {
                 float t=(float)j/columns,v=(j+1f)/columns;
                 var a=Vector3.Lerp(north[i],north[i+1],t);var b=Vector3.Lerp(north[i],north[i+1],v);
                 var c=Vector3.Lerp(south[i],south[i+1],v);var d=Vector3.Lerp(south[i],south[i+1],t);
-                water.Quad(a+up*WaterY,b+up*WaterY,c+up*WaterY,d+up*WaterY,0x1c3849);
+                water.Quad(a+up*WaterY,b+up*WaterY,c+up*WaterY,d+up*WaterY,0x1c3849,0,1);
                 void BankStrip(Vector3 start,Vector3 end,int sign){
                     var step=Vector3.forward*sign;float extent=4800-sign*(start.z+end.z)*.5f;
                     for(int k=0;k<landRows;k++){

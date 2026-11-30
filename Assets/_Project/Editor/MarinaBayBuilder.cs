@@ -113,6 +113,7 @@ public static class MarinaBayBuilder {
         }
         course.grid=Node("Starting position",course.transform);
         course.grid.SetPositionAndRotation(line[0]+Up*.35f,course.gates[0].rotation);
+        course.startingBoxSpacing=new Vector2(3,6);
         course.laps=1;course.gateHalfWidth=map.Width(line[0])*.5f;course.resetHeight=-6;
         var start=course.gates[0];
         for(int g=1;g<course.gates.Length;g++){
@@ -135,7 +136,7 @@ public static class MarinaBayBuilder {
             details.Box(start.TransformPoint(new Vector3((x+.5f-squares*.5f)*cell,.022f,row*cell)),cell,.02f,cell,
                 (x+row)%2==0?White:0x333945,start.forward);
         for(int i=1;i<=16;i++){
-            var pos=start.position-start.forward*(i*6)+start.right*(i%2==0?3:-3);
+            var pos=course.StartingBoxFront(i-1);
             details.Box(pos+Up*.02f,2.4f,.012f,.12f,White,start.forward);
             foreach(int s in new[]{-1,1})details.Box(pos+start.right*s*1.14f-start.forward*.6f+Up*.02f,.12f,.012f,1.2f,White,start.forward);
         }

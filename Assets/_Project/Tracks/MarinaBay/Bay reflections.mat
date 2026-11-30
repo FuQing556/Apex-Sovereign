@@ -22,10 +22,29 @@ Material:
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
-    m_TexEnvs: []
+    m_TexEnvs:
+    - _Aggregate:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Artwork:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RoadNormal:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _WearSurvey:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _Surface: 2
-    m_Colors: []
+    m_Colors:
+    - _ChannelLightA: {r: -48.74327, g: -0.8499999, b: -241.06659, a: 1}
+    - _ChannelLightB: {r: 299.00815, g: -0.8499999, b: -336.26044, a: 1}
+    - _LandingLight: {r: 37.224876, g: 0.7399998, b: -254.06026, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

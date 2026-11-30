@@ -157,7 +157,10 @@ public static class MarinaPlayReview {
                 }
                 stations=new List<Stop>{new(16,"01-Paddock"),new(Mathf.Max(30,sampleAtGate(2)-20),"02-Pit-exit"),
                     new(484,"03-Arcade"),new(954,"04-Bridge-entry"),new(993,"05-Bridge-midspan"),
-                    new(1023,"06-Bridge-exit"),new(sampleAtGate(7),"07-Night-market"),new(1198,"09-Riverbank")};
+                    new(1023,"06-Bridge-exit"),new(sampleAtGate(7),"07-Night-market"),new(1198,"09-Riverbank"),
+                    new(1216,"10-Waterfront-turn"),new(1250,"11-Seafront"),
+                    new(495,"12-Shophouses"),new(1298,"13-Port-service"),new(1184,"14-Passenger-landing"),
+                    new(1284,"15-Harbour-sails"),new(1448,"16-Quay-exit")};
                 stations.Sort((a,b)=>a.index.CompareTo(b.index));
             }
             int sample=MarinaBayCheck.CurrentSample;

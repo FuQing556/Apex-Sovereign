@@ -436,7 +436,9 @@ public class RaceSession:MonoBehaviour {
     }
     public void ResetCar(){
         var t=circuit.gates[((Grid?.Player.next??nextGate)+circuit.gates.Length-1)%circuit.gates.Length];
-        Car.ResetDrift();Car.Chassis.position=t.position+Vector3.up*.6f;Car.Chassis.rotation=t.rotation;
+        var pose=Grid!=null && circuit.HasStartingBoxes && Grid.Player.passed==0
+            ? Grid.Player.startPose : new Pose(t.position+Vector3.up*.6f,t.rotation);
+        Car.ResetDrift();Car.Chassis.position=pose.position;Car.Chassis.rotation=pose.rotation;
         Car.Chassis.linearVelocity=Car.Chassis.angularVelocity=Vector3.zero;previous=Car.Chassis.position;invalid=practice=true;
         speedEffect=0;
         Grid?.ResetPlayer();

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEditor;
 
 namespace Apex.Editor {
 internal sealed class MarinaHarbour {
@@ -127,12 +128,130 @@ internal sealed class MarinaHarbour {
             g.Box(cabin+up*1.22f,.27f,.28f,.32f,0xffca80,f);
         }
     }
+    // A passenger launch on the outer side of its landing, visible across the
+    // entry bend. Both quay and pontoon heights come from the same shoreline.
+    Vector3 PassengerLanding(MarinaGeometry g){
+        var bank=river.Bank(streets.At(933,0).x,false,out var along);
+        var seaward=Vector3.Cross(up,along);
+        var pontoon=bank+seaward*18+up*(MarinaRiver.WaterY+.64f);
+        g.Box(pontoon,3.8f,.62f,26,0x856d55,along);
+        var foot=bank-seaward*.6f+along*8;
+        var end=pontoon+up*.34f-along*7;
+        var width=Vector3.Cross(up,(end-foot).normalized).normalized*1.03f;
+        g.Quad(foot-width,foot+width,end+width,end-width,0xa9a59a);
+        g.Quad(end-width,end+width,foot+width,foot-width,0xa9a59a);
+        foreach(int side in new[]{-1,1}){
+            g.Beam(foot+width*side+up*.94f,end+width*side+up*.94f,.06f,0x899c9e);
+            for(int i=0;i<=6;i++){
+                var post=Vector3.Lerp(foot,end,i/6f)+width*side;
+                g.Beam(post,post+up*.94f,.044f,0xa1adac,5);
+            }
+            var pile=pontoon+seaward*1.55f+along*(side*10);
+            g.Beam(pile-up*1.3f,pile+up*1.6f,.18f,0x4d554f,8);
+        }
+        var boat=pontoon+seaward*5.9f+along*.5f;boat.y=MarinaRiver.WaterY;
+        if(!WetFootprint(boat,along,24,8))throw new System.InvalidOperationException("Passenger landing lost its navigable berth.");
+        Hull(g,boat,along,22,6.3f,1.85f,0x34677a);
+        var saloon=boat+up*2.97f-along*.72f;
+        g.Box(saloon,5.4f,2.22f,14.7f,0xe2dbbd,along);
+        g.Box(saloon+up*1.18f,5.85f,.28f,15.3f,0xb9c3b9,along);
+        g.Box(saloon+along*7.33f+up*.17f,4.93f,1.14f,.15f,0x435c66,along);
+        foreach(int side in new[]{-1,1})for(int i=0;i<7;i++){
+            var window=saloon+seaward*(side*2.74f)+along*(i*1.94f-5.8f)+up*.16f;
+            g.Box(window,.09f,1.02f,1.63f,i%4==1?0x63798a:0xe2c28f,along);
+        }
+        Mast(g,saloon+up*1.35f+along*4.4f,along,3.15f);
+        var lamp=pontoon+along*10-seaward*1.25f;
+        g.Beam(lamp,lamp+up*4.4f,.09f,0x535e63,8);
+        g.Box(lamp+up*4.2f,.55f,.43f,.55f,0xffca80,along);
+        return lamp+up*4.2f;
+    }
+    Vector3 ChannelBeacon(MarinaGeometry g,int station,float offset,bool warm){
+        var coast=river.Bank(streets.main[station].x,false,out var along);
+        var p=coast+Vector3.Cross(up,along)*offset+up*MarinaRiver.WaterY;
+        g.Beam(p-up*.5f,p+up*.55f,1.05f,0x354550,10);
+        g.Beam(p+up*.55f,p+up*.94f,.74f,warm?0x9c524e:0x3e8176,8);
+        for(int i=0;i<3;i++){
+            float a=i*(2*Mathf.PI/3);
+            var foot=p+up*.94f+new Vector3(Mathf.Cos(a),0,Mathf.Sin(a))*.46f;
+            g.Beam(foot,p+up*3,.075f,0xb6b8a6,5);
+        }
+        g.Beam(p+up*3,p+up*3.5f,.24f,warm?0xff559a:0x68e7ff,8);
+        return p+up*3.25f;
+    }
+    // The roach and the cambered cross-sections are shared by sailcloth and
+    // battens so their silhouette holds up when viewed broadside from the car.
+    static void Sail(MarinaGeometry g,Vector3 head,Vector3 tack,Vector3 clew,float fullness,bool marked,int trim){
+        Vector3 Cloth(float v,float u){
+            var luff=Vector3.Lerp(tack,head,v);
+            var leech=Vector3.Lerp(clew,head,v)+Vector3.back*(.24f*Mathf.Sin(Mathf.PI*v));
+            return Vector3.Lerp(luff,leech,u)+Vector3.right*(fullness*Mathf.Sin(Mathf.PI*u)*(1-v));
+        }
+        const int rows=8,panels=5;
+        for(int j=0;j<rows;j++)for(int k=0;k<panels;k++){
+            float v=(float)j/rows,nv=(j+1f)/rows,u=(float)k/panels,nu=(k+1f)/panels;
+            var a=Cloth(v,u);var b=Cloth(v,nu);var c=Cloth(nv,nu);var d=Cloth(nv,u);
+            int fabric=marked && j==5?trim:(j+k)%3==0?0xe8d9bc:0xddcfb1;
+            g.Triangle(a,b,c,fabric,true);
+            if(j+1<rows)g.Triangle(a,c,d,fabric,true);
+        }
+        for(int j=2;j<rows;j+=2){
+            float v=(float)j/rows;
+            for(int k=3;k<panels;k++)
+                g.Beam(Cloth(v,(float)k/panels),Cloth(v,(k+1f)/panels),.018f,0xb5ac9b,4);
+        }
+    }
+    void RacingYacht(string name,float planX,float offshore,float length,int channel,int paint,int trim){
+        var bank=river.Bank(streets.At(planX,0).x,false,out var tangent);
+        var outboard=Vector3.Cross(up,tangent);
+        var centre=bank+outboard*offshore+up*MarinaRiver.WaterY;
+        var along=tangent*(channel==0?16:26);var across=outboard*(channel==0?8:12);
+        for(int k=0;k<24;k++){
+            float a=k*Mathf.PI/12,s=Mathf.Sin(a),c=Mathf.Cos(a);
+            if(!WetFootprint(centre+along*c+across*s,(-along*s+across*c).normalized,length+3,length*.32f+2))
+                throw new System.InvalidOperationException(name+" reaches dry land.");
+        }
+        var g=new MarinaGeometry();var f=Vector3.forward;var r=Vector3.right;
+        float beam=length*.31f,h=length*.083f;Hull(g,Vector3.zero,f,length,beam,h,paint);
+        g.Box(up*(h+.22f)-f*.30f,beam*.69f,.52f,length*.47f,0xd6d3bf);
+        g.Box(up*(h+.55f)+f*.24f,beam*.55f,.40f,length*.32f,0xc6c9ba);
+        foreach(int side in new[]{-1,1}){
+            var flank=r*(side*beam*.349f)+up*(h+.31f);
+            for(int k=0;k<4;k++)g.Box(flank+f*(k-1.6f)*length*.10f,.045f,.25f,length*.077f,0x334d60);
+            var bow=f*length*.44f+up*(h+.54f);
+            var stern=-f*length*.37f+up*(h+.54f)+r*(side*beam*.43f);
+            var shoulder=f*length*.18f+up*(h+.54f)+r*(side*beam*.45f);
+            g.Beam(bow,shoulder,.029f,0xc0c4b5);g.Beam(shoulder,stern,.029f,0xc0c4b5);
+            for(int k=0;k<4;k++){
+                var stanchion=Vector3.Lerp(shoulder,stern,k/3f);
+                g.Beam(stanchion-up*.54f,stanchion,.025f,0x829395);
+            }
+        }
+        var heel=up*(h+.7f)+f*(length*.084f);var head=heel+up*(length*1.08f);
+        var tack=heel+up*(length*.09f);var clew=tack-f*(length*.43f)+r*.85f+up*.28f;
+        g.Beam(heel,head,.095f,0xc1bba8,7);g.Beam(tack,clew,.083f,0x8e9996,7);
+        Sail(g,head-up*.15f,tack,clew,length*.08f,true,trim);
+        var bowTack=f*(length*.44f)+up*(h+.12f);
+        var jibHeel=heel-f*(length*.055f)+up*.65f+r*1.05f;
+        Sail(g,head-up*(length*.12f),bowTack,jibHeel,length*.052f,false,trim);
+        g.Beam(head,bowTack,.023f,0xb6b5ae);g.Beam(head,-f*length*.43f+up*h,.023f,0xb6b5ae);
+        foreach(int side in new[]{-1,1}){
+            var spread=heel+up*(length*.51f)+r*side*beam*.31f;
+            g.Beam(heel+up*(length*.51f),spread,.043f,0x879393);
+            g.Beam(head,spread,.021f,0xaba99e);g.Beam(spread,heel+r*(side*beam*.47f)-up*.7f,.021f,0xaba99e);
+        }
+        g.Box(head+up*.14f,.14f,.25f,.14f,0xfff5da);
+        var go=g.Save(folder,name,root,city);var yacht=go.AddComponent<MarinaSailingYacht>();
+        yacht.loopCentre=centre;yacht.along=along;yacht.across=across;
+        yacht.channel=channel;yacht.period=channel==0?92:116;yacht.initialPhase=channel==0?.98f:4.38f;
+        yacht.Pose(0);
+    }
     public void Build(){
         Ship("Harbour - Meridian ocean liner",865,948,264,218,true);
         Ship("Harbour - Eastbound container ship",1190,1100,78,235,false);
         Ship("Harbour - Outer anchorage freighter",1518,987,280,190,false);
         var boats=new MarinaGeometry();int index=0,moorings=0;
-        var platform=streets.At(1034,845);
+        var platform=river.Bank(streets.At(1034,0).x,false,out _)-Vector3.forward*60;
         foreach(var site in river.Promenade()){
             if(site.inland.z<.4f || streets.Clearance(site.edge)>148 || index++%3!=0)continue;
             var p=site.edge-site.inland*11+up*MarinaRiver.WaterY;
@@ -150,6 +269,14 @@ internal sealed class MarinaHarbour {
             Launch(boats,p,site.direction,moorings%2==0?12:10,moorings%3==0,moorings%2==0?0x537a85:0xb5634d);moorings++;
         }
         if(moorings==0)throw new System.InvalidOperationException("No sheltered moorings were found");
+        var water=root.parent.Find("Marina reservoir and river").GetComponent<MeshRenderer>().sharedMaterial;
+        void LightPosition(string key,Vector3 at){water.SetVector(key,new Vector4(at.x,at.y,at.z,1));}
+        LightPosition("_LandingLight",PassengerLanding(boats));
+        LightPosition("_ChannelLightA",ChannelBeacon(boats,1178,54,false));
+        LightPosition("_ChannelLightB",ChannelBeacon(boats,1300,87,true));
+        RacingYacht("Harbour - Ivory cutter",949,42,14,0,0x315b76,0xb65b46);
+        RacingYacht("Harbour - Bluewater sloop",1190,49,17.2f,1,0xced3c7,0x527e99);
+        EditorUtility.SetDirty(water);
         boats.Save(folder,"Harbour - Moored launches sails and pontoons",root,city);
     }
 }

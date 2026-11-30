@@ -45,7 +45,7 @@ internal sealed class MarinaRaceNight {
         var r=Vector3.Cross(up,f);
         for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
             var edge=p+r*(x*w/2)+f*(z*d/2);
-            if(!river.Dry(edge,.6f) || map.Clearance(edge)<2.7f)return false;
+            if(!river.Dry(edge,.6f) || river.WaterfrontSightline(edge) || map.Clearance(edge)<2.7f)return false;
         }
         int nx=Mathf.CeilToInt(w/cell),nz=Mathf.CeilToInt(d/cell);
         for(int i=0;i<=nx;i++)for(int j=0;j<=nz;j++){

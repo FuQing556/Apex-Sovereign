@@ -14,12 +14,17 @@ internal sealed class MarinaCityDistricts {
     readonly System.Random random=new(204350);
     readonly int[] uses=new int[7];
     readonly MarinaNightFrontage nightFronts=new();
-    int frontage,quays;
+    int frontage,quays,closeFronts;
+    internal const int FirstStreet=240,LastStreet=770;
+    static readonly (float width,float depth,float offset,float footway)[] StreetPlots={
+        (26,13.4f,0,1.8f),(18,10,-3.5f,1.25f),(18,10,3.5f,1.25f),
+        (11.8f,8.4f,-7,1.25f),(11.8f,8.4f,7,1.25f)
+    };
     static readonly Vector3 up=Vector3.up;
     const int west=-19,east=20,south=-16,north=15;
     public MarinaCityDistricts(MarinaStreets map,MarinaRiver river,Transform course,string folder,Material material){
         this.map=map;this.river=river;this.folder=folder;this.material=material;
-        sites=new MarinaCitySites(course,river);
+        sites=new MarinaCitySites(course,river,map);
         root=new GameObject("Marina city districts").transform;root.SetParent(course,false);
     }
     MarinaGeometry Tile(Vector3 p){
@@ -67,18 +72,36 @@ internal sealed class MarinaCityDistricts {
             if(z<north)Road(p,Node(x,z+1),x%5==0?18:11,x%5==0,true,true);
         }
     }
-    bool Place(Vector3 p,Vector3 f,float w,float d,float h,Use use,bool shopfront=false){
-        if(!sites.Take(p,f,w+1.5f,d+1.5f,MarinaCitySites.All,MarinaCitySites.Building))return false;
+    bool Place(Vector3 p,Vector3 f,float w,float d,float h,Use use,bool shopfront=false,float footway=0,bool nearHighStreet=false){
+        if(!sites.Take(p-f*(footway*.5f),f,w+1.5f,d+1.5f+footway,
+            MarinaCitySites.All,MarinaCitySites.Building,footway>0))return false;
         p.y=MarinaRiver.LandY+.012f;
         if(use==Use.Hotel || use==Use.Offices){
             float slenderness=w<27 || d<20?3.7f:6.4f;
             h=Mathf.Min(h,Mathf.Min(w*.69f,d*.54f)*slenderness);
         }
         int seed=random.Next(32768);
-        if(shopfront)nightFronts.Draw(use,p,f,w,d,h,seed);
+        if(shopfront)nightFronts.Draw(use,p,f,w,d,h,seed,footway,nearHighStreet || footway>0);
         else MarinaCityForms.Draw(Tile(p),use,p,f,w,d,h,seed);
         uses[(int)use]++;
         return true;
+    }
+    bool StreetShop(int station,int side,Use use,float height){
+        var centre=map.main[station];
+        var along=MarinaStreets.Forward(map.main,station);
+        var away=Vector3.Cross(up,along)*side;
+        float halfRoad=map.Width(centre)*.5f;
+        // Try a normal shophouse slab first, then split the parcel beside a
+        // crossing street or planter. Never move the shop across the next block.
+        for(int row=0;row<3;row++){
+            float setback=6.8f+row*2.6f;
+            foreach(var plot in StreetPlots){
+                var p=centre+away*(halfRoad+setback+plot.depth*.5f)+along*plot.offset;
+                if(!Place(p,away,plot.width,plot.depth,height,use,true,plot.footway))continue;
+                closeFronts++;return true;
+            }
+        }
+        return false;
     }
     Vector3 Inland(Vector3 eastward,bool far)=>Vector3.Cross(eastward,up)*(far?-1:1);
     void Waterfront(bool far){
@@ -109,6 +132,31 @@ internal sealed class MarinaCityDistricts {
             }
         }
     }
+    void HarbourStreet(){
+        // Keep the central grandstand, Flyer base and all of the water-facing
+        // bank open. Only the three independent inland neighbourhoods can host a lot.
+        var types=new[]{("Passenger hall",1196),("Boat service shed",1310),("Port control",1383)};
+        for(int kind=0;kind<types.Length;kind++){
+            var (name,goal)=types[kind];
+            bool placed=false;
+            for(int fit=0;fit<3 && !placed;fit++){
+                float w=fit==0?25:fit==1?19:14;
+                float d=fit==0?11:8.5f, setback=fit==2?10.4f:6.9f;
+                for(int step=0;step<=28 && !placed;step++){
+                    int i=goal+(step%2==1?1:-1)*((step+1)/2);
+                    var c=map.main[i];
+                    var inland=Vector3.Cross(MarinaStreets.Forward(map.main,i),up);
+                    var p=c+inland*(map.Width(c)*.5f+setback+d*.5f);
+                    if(!sites.Take(p,inland,w+1.6f,d+1.6f,MarinaCitySites.All,MarinaCitySites.Building,true))continue;
+                    p.y=MarinaRiver.LandY;
+                    MarinaPortBuildings.Build(kind,p,inland,w,d,folder,root,material,nightFronts.emitters);
+                    Debug.Log($"Marina inland shore: {name} at sample {i}, plinth {setback-.45f:F2} m from the back of the barrier.");
+                    placed=true;
+                }
+            }
+            if(!placed)Debug.LogWarning("No available landward plot for "+name);
+        }
+    }
     void CircuitFronts(){
         // Give the race a readable street wall behind the people, marshals and stalls.
         for(int i=0;i<map.main.Length;i+=13){
@@ -121,11 +169,22 @@ internal sealed class MarinaCityDistricts {
                 else if(x>1390)use=i%3==0?Use.Hall:i%3==1?Use.Hotel:Use.Depot;
                 else use=i%4==0?Use.Hotel:i%4==1?Use.Court:Use.Terraces;
                 float h=use==Use.Hotel?R(26,48):use==Use.Terraces?R(9,16):R(12,22);
+                if(i>=FirstStreet && i<=LastStreet && StreetShop(i,side,use,h)){frontage++;continue;}
                 for(int k=0;k<6;k++){
                     float d=k%2==0?19:14,w=k%2==0?31:20;
                     var p=centre+away*(map.Width(centre)*.5f+9+d*.5f+10*k)+f*(k%2==0?-3:7);
-                    if(Place(p,away,w,d,h,use,true)){frontage++;break;}
+                    if(Place(p,away,w,d,h,use,true,nearHighStreet:i>=FirstStreet && i<=LastStreet)){frontage++;break;}
                 }
+            }
+        }
+        // Divide long frontages into adjoining narrow leases; vacant junction
+        // mouths and already occupied plots are rejected by the same survey.
+        for(int i=FirstStreet+5;i<LastStreet;i+=5){
+            foreach(int side in new[]{-1,1}){
+                int band=i/31+(side+1);
+                Use use=band%5==0?Use.Hotel:band%3==0?Use.Court:Use.Terraces;
+                float h=use==Use.Hotel?24+(band%3)*3:11+(band%4)*2.6f;
+                if(StreetShop(i,side,use,h))frontage++;
             }
         }
     }
@@ -206,13 +265,13 @@ internal sealed class MarinaCityDistricts {
         var port=river.Bank(map.At(1550,0).x,true,out tang);inland=Inland(tang,true);
         Landmark("East port transfer yard",port+inland*65,inland,116,64,MarinaDistrictLandmarks.Port);
         Waterfront(true);Waterfront(false);Network();
-        ShoreFronts(true);ShoreFronts(false);CircuitFronts();Blocks();
+        HarbourStreet();ShoreFronts(true);ShoreFronts(false);CircuitFronts();Blocks();
         MarinaNightLightingBake.FinishStreet(root,folder,material,nightFronts);
         foreach(var pair in tiles){
             pair.Value.Save(folder,$"City districts {pair.Key.x} {pair.Key.y}",root,material);
         }
         MarinaOutskirts.Build(Perimeter(),river,root,folder,material);
-        Debug.Log($"Marina districts: {frontage} trackside parcels, {quays} quayside parcels; terraces, courts, hotels, offices, halls, depots, parks: {string.Join(", ",uses)}");
+        Debug.Log($"Marina districts: {frontage} trackside parcels ({closeFronts} sidewalk frontages at samples {FirstStreet}–{LastStreet}), {quays} quayside parcels; terraces, courts, hotels, offices, halls, depots, parks: {string.Join(", ",uses)}");
     }
 }
 }

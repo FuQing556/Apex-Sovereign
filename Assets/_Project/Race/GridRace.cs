@@ -9,6 +9,7 @@ public sealed class GridEntry {
     public readonly GridRole role;
     public readonly GridLivery livery;
     public readonly int slot;
+    public readonly Pose startPose;
     public string account;
     public bool retired;
     public string Name=>string.IsNullOrEmpty(account)?Names[(int)role]+" "+car.spec.factoryRaceNumber:account;
@@ -18,6 +19,7 @@ public sealed class GridEntry {
     public Vector3 previous;
     public GridEntry(RaceCar car,GridRole role,GridLivery livery,int slot){
         this.car=car;this.role=role;this.livery=livery;this.slot=slot;previous=car.Chassis.position;
+        startPose=new Pose(previous,car.Chassis.rotation);
     }
 }
 public sealed class GridRace {
@@ -26,6 +28,7 @@ public sealed class GridRace {
     public readonly Circuit course;
     public readonly GridRaceSettings tune;
     readonly int localSeat;
+    readonly float startRunup;
     public GridEntry Player=>entries[localSeat];
     public GridEntry Watching{get;private set;}
     public float Deadline {
@@ -44,19 +47,25 @@ public sealed class GridRace {
         int count=seats?.Length??4;
         entries=new GridEntry[count];order=new GridEntry[count];
         this.course=course;tune=settings;route=new GridRoute(course,layout,tune);
+        // The first interval starts behind the last box and ends at gate 1.
+        // This preserves ordering before the line and the non-negative wire format.
+        startRunup=course.HasStartingBoxes?(count+1)*course.startingBoxSpacing.y:0;
         var pool=pure?null:Array.FindAll(garage,car=>car && car.spec && car.spec.competition);
         var slots=new[]{0,1,2,3};Shuffle(slots,0);
         var skins=new[]{0,1,2,3};(skins[0],skins[selected])=(skins[selected],skins[0]);Shuffle(skins,1);
         for(int i=0;i<count;i++){
             var seat=seats?[i];
             if(seat!=null){skins[i]=seat.skin;slots[i]=seat.slot;}
-            var grid=course.grid;
-            var pos=grid.position+grid.right*((slots[i]-(count-1)*.5f)*tune.slotSpacing);
             var prefab=seat!=null?Array.Find(garage,p=>p.spec.name==seat.car):
                 i==0 || pure?chosen:pool[UnityEngine.Random.Range(0,pool.Length)];
-            var car=UnityEngine.Object.Instantiate(prefab,pos,grid.rotation);
+            var start=course.RaceStart(slots[i],count,tune.slotSpacing,prefab);
+            var car=UnityEngine.Object.Instantiate(prefab,start.position,start.rotation);
             var livery=tune.liveries[skins[i]].ForCar(car.spec,skins[i]==0);
             var entry=new GridEntry(car,(GridRole)(seat?.role??i),livery,slots[i]){account=seat?.name};
+            if(course.HasStartingBoxes){
+                entry.station=route.Station(start.position,route.Gate(0));
+                entry.progress=route.Fraction(entry.next,entry.station,startRunup);
+            }
             car.name=entry.Name;entries[i]=order[i]=entry;
             if(catalog){
                 if(seat!=null)car.FitParts(catalog.differentials[seat.diff],catalog.wheels[seat.wheel]);
@@ -75,6 +84,7 @@ public sealed class GridRace {
             }
         }
         Watching=Player;
+        if(course.HasStartingBoxes)Array.Sort(order,Compare);
     }
     static WorkshopCatalog.Part Draw(WorkshopCatalog.Part[] options)=>
         options!=null && options.Length>0?options[UnityEngine.Random.Range(0,options.Length)]:null;
@@ -130,7 +140,7 @@ public sealed class GridRace {
                     }
                 }
             }
-            e.previous=pos;e.progress=e.passed+route.Fraction(e.next,e.station);
+            e.previous=pos;e.progress=e.passed+route.Fraction(e.next,e.station,e.passed==0?startRunup:0);
     }
     public void ParkLocal(){
         int rank=Array.IndexOf(order,Player);

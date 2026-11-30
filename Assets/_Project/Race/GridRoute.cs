@@ -93,9 +93,9 @@ public sealed class GridRoute {
     }
     public float Gate(int i)=>gateStation[i];
     public float Delta(float to,float from)=>Mathf.Repeat(to-from+length*.5f,length)-length*.5f;
-    public float Fraction(int next,float s){
+    public float Fraction(int next,float s,float startRunup=0){
         float last=gateStation[(next+gateStation.Length-1)%gateStation.Length];
-        return Mathf.Clamp01(Delta(s,last)/Mathf.Repeat(gateStation[next]-last,length));
+        return Mathf.Clamp01((startRunup+Delta(s,last))/(startRunup+Mathf.Repeat(gateStation[next]-last,length)));
     }
 }
 }

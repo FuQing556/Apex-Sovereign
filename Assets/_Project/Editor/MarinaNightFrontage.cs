@@ -15,6 +15,27 @@ internal sealed class MarinaNightFrontage {
     static readonly int[] ceramic={0xbcaa99,0x719b9c,0xa59588,0xb0a9a3};
     static readonly int[] frame={0x383f51,0x434453,0x304654};
     static readonly int[] lamp={0x68e7ff,0xff559a,0xffca80};
+    readonly List<(Vector3 position,int art)> highStreetBlades=new();
+    readonly int[] highStreetCounts=new int[3];
+    int fasciaOnly;
+
+    int StreetSign(Vector3 position,Use use,float plotWidth,int seed){
+        if(plotWidth<17 || (use==Use.Court && seed%3!=0))return -1;
+        int unavailable=0;
+        foreach(var other in highStreetBlades){
+            float gap=(position-other.position).sqrMagnitude;
+            if(gap<34*34)return -1;
+            if(gap<115*115)unavailable|=1<<other.art;
+        }
+        // Atlas columns are a night market, a seafood restaurant and a motor shop.
+        int first=use==Use.Hotel?1:use==Use.Hall || use==Use.Depot?2:seed%3;
+        for(int n=0;n<3;n++){
+            int art=(first+n)%3;
+            if((unavailable&(1<<art))!=0 || (art==2 && (use==Use.Hotel || use==Use.Court)))continue;
+            highStreetBlades.Add((position,art));highStreetCounts[art]++;return art;
+        }
+        return -1;
+    }
 
     static void Face(MarinaGeometry mesh,Vector3 centre,Vector3 right,float w,float h,Rect uv) {
         var x=right*(w*.5f);var y=up*(h*.5f);
@@ -22,7 +43,7 @@ internal sealed class MarinaNightFrontage {
     }
     void Source(Vector3 p,int family) => emitters.Add(new Vector4(p.x,p.y,p.z,family+3));
 
-    public void Draw(Use use,Vector3 p,Vector3 f,float plotWidth,float plotDepth,float height,int seed) {
+    public void Draw(Use use,Vector3 p,Vector3 f,float plotWidth,float plotDepth,float height,int seed,float footway=0,bool nearHighStreet=false) {
         var key=new Vector2Int(Mathf.FloorToInt(p.x/280),Mathf.FloorToInt(p.z/280));
         if(!blocks.TryGetValue(key,out var b)){b=new Block();blocks.Add(key,b);}
         var g=b.structure;var r=Vector3.Cross(up,f);
@@ -30,13 +51,24 @@ internal sealed class MarinaNightFrontage {
         float floor=4.35f,arcade=2.05f;
         var front=p-f*(d*.5f);var shop=front+f*arcade;
         int tint=ceramic[seed%ceramic.Length],metal=frame[seed%frame.Length],hue=seed%3;
+        var blade=front+r*(w*.37f)+up*7.1f-f*.18f;
+        int artwork=nearHighStreet?StreetSign(blade,use,plotWidth,seed):hue;
+        if(nearHighStreet && artwork<0)fasciaOnly++;
         int floors=Mathf.Clamp(Mathf.FloorToInt((height-floor)/3.15f),2,11);
         float wing=Mathf.Max(7,w*(use==Use.Hotel?.71f:.85f));
         g.Box(p+up*.10f,plotWidth,.24f,plotDepth,0x747c80,f);
+        if(footway>0){
+            var step=p-f*((plotDepth+footway)*.5f);
+            g.Box(step+up*.07f,plotWidth,.18f,footway,0x918f84,f);
+            var kerb=step-f*(footway*.5f-.09f);
+            g.Box(kerb+up*.132f,plotWidth,.085f,.18f,0xb5b1a5,f);
+        }
         g.Box(p+f*(arcade*.5f)+up*floor*.5f,w,floor,d-arcade,metal,f);
         // Continuous covered five-foot way, a recessed storefront and an open corner return.
         g.Box(front+f*1.1f+up*4.6f,w+.46f,.52f,2.76f,tint,f);
-        g.Box(front+f*.15f+up*4.28f,w-.08f,.065f,.15f,lamp[hue],f);
+        int soffit=nearHighStreet?0xfff5da:lamp[hue];
+        float lightLength=nearHighStreet && artwork<0?w*.48f:w-.08f;
+        g.Box(front+f*.15f+up*4.28f,lightLength,.065f,.15f,soffit,f);
         int bays=Mathf.Clamp(Mathf.RoundToInt(w/5.5f),3,7);
         float bay=w/bays;
         for(int j=0;j<bays;j++) {
@@ -89,15 +121,17 @@ internal sealed class MarinaNightFrontage {
         }
         g.Box(roof+up*.85f,wing*.32f,1.65f,d*.40f,0x435059,f);
         g.Box(roof+up*1.05f+r*(wing*.25f),1.8f,2.04f,d*.30f,0x707879,f);
-        var blade=front+r*(w*.37f)+up*7.1f-f*.18f;
         // Blade projects out of the wall, facing approaching traffic along the street.
-        float h=5.85f+(seed%3)*.61f;
-        g.Box(blade-f*.64f,.34f,h,1.62f,metal,f);
-        for(int s=-1;s<=1;s+=2)
-            Face(b.blades,blade-f*.64f+r*(s*.181f),f*s,1.58f,h-.1f,new Rect((hue+.012f)/3,0,.325f,1));
-        g.Box(blade-f*1.49f,.34f,h,.08f,lamp[hue],f);
-        Source(blade-f*1.51f,hue==0?2:hue==1?0:1);
-        if(seed%5==0 && w>19) {
+        if(artwork>=0){
+            float h=5.85f+(seed%3)*.61f;
+            g.Box(blade-f*.64f,.34f,h,1.62f,metal,f);
+            for(int s=-1;s<=1;s+=2)
+                Face(b.blades,blade-f*.64f+r*(s*.181f),f*s,1.58f,h-.1f,new Rect((artwork+.012f)/3,0,.325f,1));
+            int family=artwork==0?2:artwork==1?0:1;
+            g.Box(blade-f*1.49f,.34f,h,.08f,lamp[nearHighStreet?family:hue],f);
+            Source(blade-f*1.51f,family);
+        }
+        if(seed%5==0 && w>19 && (!nearHighStreet || artwork>=0)) {
             var board=front+up*(lowerH+2.5f)-f*.32f;
             var aim=(f+r*(seed%2==0?.75f:-.75f)).normalized;
             g.Box(board,w*.58f,3.8f,.30f,metal,aim);
@@ -107,6 +141,7 @@ internal sealed class MarinaNightFrontage {
     }
 
     public void Save(string folder,Transform parent,Material city,Material district,Material shop,Material blade,Material poster) {
+        Debug.Log($"Marina high street signs: {highStreetCounts[0]} night market, {highStreetCounts[1]} seafood, {highStreetCounts[2]} motor shop, {fasciaOnly} with soffit lighting only.");
         foreach(var pair in blocks) {
             string name="Night street "+pair.Key.x+" "+pair.Key.y+" ";
             var b=pair.Value;
