@@ -67,15 +67,15 @@ public sealed class OnlinePairCheck:MonoBehaviour {
         File.WriteAllText(Path.Combine(folder,role+".name"),net.Account);
         yield return Until(()=>File.Exists(path),"friend account available");
         string friend=File.ReadAllText(path);
-        Control(panel,"好友").onClick.Invoke();
+        Control(panel,"社交").onClick.Invoke();
         if(host){
-            Enter(panel,"输入好友账号",friend);Control(panel,"添加好友").onClick.Invoke();
+            Control(panel,"添加好友入口").onClick.Invoke();Enter(panel,"输入好友账号",friend);Control(panel,"添加好友").onClick.Invoke();
         }else{
             yield return Until(()=>net.Contacts.Any(c=>c.name==friend && c.relation=="incoming"),"received friend request");
-            Control(panel,"同意").onClick.Invoke();
+            Control(panel,"好友申请").onClick.Invoke();Control(panel,"同意").onClick.Invoke();
         }
         yield return Until(()=>net.Contacts.Any(c=>c.name==friend && c.relation=="friend"),"friend confirmed");
-        Control(panel,"私聊").onClick.Invoke();
+        Control(panel,"返回").onClick.Invoke();Control(panel,friend).onClick.Invoke();Control(panel,"私聊").onClick.Invoke();
         string message=host?"发车吗？":"马上来";
         string expected=host?"马上来":"发车吗？";
         Enter(panel,"给好友发消息",message);Control(panel,"发送").onClick.Invoke();
@@ -107,7 +107,7 @@ public sealed class OnlinePairCheck:MonoBehaviour {
     IEnumerator CheckLobby(RaceSession s,string name,string secret){
         var panel=s.panel;var net=s.Online;
         bool Visible(string label)=>panel.GetComponentsInChildren<Button>().Any(b=>b.name==label && b.IsInteractable());
-        if(!Visible("登录") || Visible("聊天"))throw new Exception("signed-out entry");
+        if(!Visible("登录") || Visible("社交"))throw new Exception("signed-out entry");
         var password=panel.signIn.password;var account=panel.signIn.account;
         account.text="";
         var bounds=(RectTransform)password.transform;
@@ -121,7 +121,7 @@ public sealed class OnlinePairCheck:MonoBehaviour {
         Control(panel,"密码可见性").onClick.Invoke();
         if(password.inputType!=TMP_InputField.InputType.Standard || password.text!="x")throw new Exception("password reveal");
         Control(panel,"单机游玩").onClick.Invoke();
-        if(!panel.launch.IsInteractable() || Visible("好友") || Visible("房间"))throw new Exception("offline lobby");
+        if(!panel.launch.IsInteractable() || Visible("社交") || Visible("房间"))throw new Exception("offline lobby");
         Control(panel,"成绩册").onClick.Invoke();Control(panel,"返回").onClick.Invoke();
         Control(panel,"账号").onClick.Invoke();
         if(password.inputType!=TMP_InputField.InputType.Password || password.text.Length!=0)throw new Exception("password not reset");
@@ -129,18 +129,20 @@ public sealed class OnlinePairCheck:MonoBehaviour {
         Control(panel,"登录").onClick.Invoke();
         yield return Until(()=>Visible("注册账号") && panel.signIn.status.text.Contains("不正确"),"rejected login stays in sign-in");
         Control(panel,"注册账号").onClick.Invoke();
-        yield return Until(()=>net.Account==name && Visible("好友") && Visible("聊天") && Visible("房间"),"registration opens lobby");
+        panel.signIn.login.onClick.Invoke();
+        yield return Until(()=>net.Account==name && Visible("社交") && Visible("房间"),"registration opens lobby");
         ScreenCapture.CaptureScreenshot(Path.Combine(folder,"home.png"));
         yield return null;
-        Control(panel,"好友").onClick.Invoke();
+        Control(panel,"社交").onClick.Invoke();
         if(Visible("添加好友"))throw new Exception("blank friend request");
         File.WriteAllText(Path.Combine(folder,"open-social"),name);
         yield return Until(()=>File.Exists(Path.Combine(folder,"friend-online")),"peer ready");
-        Enter(panel,"输入好友账号","车队领航");Control(panel,"添加好友").onClick.Invoke();
+        Control(panel,"添加好友入口").onClick.Invoke();Enter(panel,"输入好友账号","车队领航");Control(panel,"添加好友").onClick.Invoke();
         yield return Until(()=>net.Contacts.Any(c=>c.name=="车队领航" && c.relation=="friend"),"friend added from lobby");
+        Control(panel,"返回").onClick.Invoke();Control(panel,"好友申请").onClick.Invoke();
         yield return Until(()=>Visible("同意"),"received second friend request");
         Control(panel,"同意").onClick.Invoke();
-        Control(panel,"返回").onClick.Invoke();Control(panel,"房间").onClick.Invoke();
+        Control(panel,"返回").onClick.Invoke();Control(panel,"返回").onClick.Invoke();Control(panel,"房间").onClick.Invoke();
         yield return Until(()=>net.Contacts.Any(c=>c.name=="试跑搭档" && c.relation=="friend"),"accepted friend while navigating");
         if(panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("成为好友")) || Visible("加入房间"))throw new Exception("stale room feedback or empty join enabled");
         ScreenCapture.CaptureScreenshot(Path.Combine(folder,"rooms.png"));yield return null;
@@ -148,8 +150,8 @@ public sealed class OnlinePairCheck:MonoBehaviour {
         if(Visible("加入房间"))throw new Exception("incomplete room code");
         Enter(panel,"好友的 6 位房间号","FFFFFF");Control(panel,"加入房间").onClick.Invoke();
         yield return Until(()=>panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("房间不存在")) && Visible("加入房间"),"room rejection shown on room page; retry enabled");
-        Control(panel,"返回大厅").onClick.Invoke();Control(panel,"聊天").onClick.Invoke();
-        panel.GetComponentsInChildren<Button>().First(b=>b.name=="私聊" && b.transform.parent.name=="车队领航").onClick.Invoke();
+        Control(panel,"返回大厅").onClick.Invoke();Control(panel,"社交").onClick.Invoke();Control(panel,"消息").onClick.Invoke();
+        Control(panel,"车队领航").onClick.Invoke();Control(panel,"私聊").onClick.Invoke();
         if(Visible("发送"))throw new Exception("empty chat send enabled");
         Enter(panel,"给好友发消息","房间见");Control(panel,"发送").onClick.Invoke();
         yield return Until(()=>panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("收到，发车见")),"separate chat received peer reply");
@@ -158,22 +160,25 @@ public sealed class OnlinePairCheck:MonoBehaviour {
         yield return Until(()=>Visible("加入"),"room invitation listed separately");
         Control(panel,"加入").onClick.Invoke();
         yield return Until(()=>net.InRoom && Visible("离开房间"),"accepted invitation opens room");
-        Control(panel,"离开房间").onClick.Invoke();
-        yield return Until(()=>!net.InRoom && Visible("聊天"),"leaving room returns to lobby");
-        Control(panel,"好友").onClick.Invoke();
-        Button RemoveFriend()=>panel.GetComponentsInChildren<Button>().First(b=>b.name=="删除好友" && b.transform.parent.name=="车队领航");
+        Control(panel,"离开房间").onClick.Invoke();Control(panel,"确认离开").onClick.Invoke();
+        yield return Until(()=>!net.InRoom && Visible("社交"),"leaving room returns to lobby");
+        Control(panel,"社交").onClick.Invoke();
+        Control(panel,"车队领航").onClick.Invoke();
+        Button RemoveFriend()=>Control(panel,"删除好友");
         RemoveFriend().onClick.Invoke();
         if(!panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("「车队领航」")))throw new Exception("missing confirmation target");
         ScreenCapture.CaptureScreenshot(Path.Combine(folder,"confirm-remove.png"));yield return null;
         Control(panel,"取消").onClick.Invoke();
         if(!net.Contacts.Any(c=>c.name=="车队领航"))throw new Exception("cancel removed friend");
         RemoveFriend().onClick.Invoke();Control(panel,"确认删除").onClick.Invoke();
-        yield return Until(()=>!net.Contacts.Any(c=>c.name=="车队领航") && !panel.GetComponentsInChildren<Button>().Any(b=>b.transform.parent.name=="车队领航"),"friend disappeared locally");
+        yield return Until(()=>!net.Contacts.Any(c=>c.name=="车队领航") && !Visible("车队领航"),"friend disappeared locally");
         yield return Until(()=>File.Exists(Path.Combine(folder,"peer-removed")),"remote peer received updated friend list");
         Control(panel,"返回").onClick.Invoke();Control(panel,"账号").onClick.Invoke();
-        yield return Until(()=>net.Account.Length==0 && Visible("登录") && !Visible("好友"),"logout protects social pages");
+        if(net.Account!=name)throw new Exception("opening account page signed out");
+        Control(panel,"确认退出账号").onClick.Invoke();
+        yield return Until(()=>net.Account.Length==0 && Visible("登录") && !Visible("社交"),"logout protects social pages");
         account.text=name;password.text=secret;Control(panel,"登录").onClick.Invoke();
-        yield return Until(()=>net.Account==name && Visible("聊天"),"login returns to garage");
+        yield return Until(()=>net.Account==name && Visible("社交"),"login returns to garage");
     }
     IEnumerator CheckTrials(RaceSession s){
         if(s.RacingGrid)s.ToggleGrid();

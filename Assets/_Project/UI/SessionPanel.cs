@@ -3,7 +3,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 
 namespace Apex {
-public sealed class SessionPanel : MonoBehaviour {
+public sealed partial class SessionPanel : MonoBehaviour {
     [System.NonSerialized] public OnlineLobby hall;
     public LobbySignIn signIn;
     public GameObject garage,hud,loading,results,startSignal,monitor,coach;
@@ -41,7 +41,7 @@ public sealed class SessionPanel : MonoBehaviour {
     public Image[] keyCaps;
     int lastKeys=-1;
     Button gridMode,liveryButton,gridRules;
-    Text modeChoice,liveryChoice,rulesChoice,standings;
+    Text modeChoice,liveryChoice,rulesChoice;
     GameObject timeCaption,bestCaption;
     public Text carName,carData,location,garageKeys,launchLabel;
     public Text mapTitle,mapKey,mode,sessionTitle,sessionData,lapData;
@@ -55,6 +55,7 @@ public sealed class SessionPanel : MonoBehaviour {
     public Button primary => results.activeSelf?retry:launch;
     public Button secondary => results.activeSelf?returnFromResults:garage.activeSelf?changeCar:leave;
     public void Connect(RaceSession session){
+        garage.SetActive(true);
         SetUpCoach();
         changeCar.gameObject.SetActive(session.entries.Length>1);
         gridMode=GarageButton("比赛模式",session.ToggleGrid,out modeChoice);
@@ -62,10 +63,7 @@ public sealed class SessionPanel : MonoBehaviour {
         liveryButton=GarageButton("选择车衣",session.NextLivery,out liveryChoice);
         var card=resultTitle.transform.parent;
         timeCaption=card.Find("总用时标签").gameObject;bestCaption=card.Find("最快圈标签").gameObject;
-        standings=Instantiate(resultTime,card);
-        standings.name="竞速排名";standings.fontSize=21;standings.alignment=TextAnchor.MiddleLeft;
-        standings.rectTransform.pivot=new Vector2(0,1);standings.rectTransform.anchoredPosition=new Vector2(25,-88);
-        standings.rectTransform.sizeDelta=new Vector2(390,152);standings.gameObject.SetActive(false);
+        SetUpRacePresentation();
         if(openWorkshop){
             openWorkshop.onClick.AddListener(()=>{session.OpenWorkshop();Select(chooseAxle);});
             closeWorkshop.onClick.AddListener(()=>{session.CloseWorkshop();Select(openWorkshop);});
@@ -82,8 +80,8 @@ public sealed class SessionPanel : MonoBehaviour {
             });
         }
         launch.onClick.AddListener(session.Primary);retry.onClick.AddListener(session.Primary);
-        changeCar.onClick.AddListener(session.Secondary);leave.onClick.AddListener(session.Secondary);
-        returnFromResults.onClick.AddListener(session.Secondary);track.onClick.AddListener(session.NextTrack);
+        changeCar.onClick.AddListener(()=>{if(hall)hall.OpenPicker();else session.Secondary();});leave.onClick.AddListener(session.Secondary);
+        returnFromResults.onClick.AddListener(session.Secondary);track.onClick.AddListener(()=>{if(hall)hall.OpenTrackChoice();else session.NextTrack();});
         replays.Connect(session,this);
         AdvancedControls=PlayerPrefs.GetInt(ControlsKey,0)!=0;
         FullGR86Gears=PlayerPrefs.GetInt(GR86GearsKey,0)!=0;
@@ -150,30 +148,24 @@ public sealed class SessionPanel : MonoBehaviour {
         if(hall)hall.Layout(gridMode,gridRules,liveryButton,ghostRow,grid);
     }
     public void GridHud(GridRace race,float elapsed){
-        var e=race.Watching;bool spectator=race.Player.Finished;
-        mode.text=spectator?"观战　"+e.Name:race.entries.Length+" 车竞速 · "+e.car.spec.displayName;
-        sessionTitle.text=float.IsInfinity(race.Deadline)?Clock(elapsed):$"收车　{Mathf.Max(0,race.Deadline-elapsed):F1} 秒";
-        sessionData.text=$"第 {System.Array.IndexOf(race.order,e)+1} / {race.order.Length} 名　　 第 {race.Lap(e)} / {race.course.laps} 圈";
-        var o=race.order;
-        lapData.text=$"1　{o[0].Name}　　 2　{o[1].Name}"+(o.Length>2?$"\n3　{o[2].Name}":"")+(o.Length>3?$"　　 4　{o[3].Name}":"");
-        mapKey.text=spectator?"箭头 自车　圆点 对手（观战中）":"描边箭头 自车　圆点 对手";
-        if(spectator)driveKeys.text="冲线后观战";
+        PresentGrid(race,elapsed);
     }
     void ResultLayout(bool grid,bool online=false){
         retry.GetComponentInChildren<Text>().text=online?"返回房间":"再跑一次";
         returnFromResults.GetComponentInChildren<Text>().text=online?"离开房间":"返回车库";
         timeCaption.SetActive(!grid);bestCaption.SetActive(!grid);resultTime.gameObject.SetActive(!grid);
-        resultBest.gameObject.SetActive(!grid);standings.gameObject.SetActive(grid);
+        resultBest.gameObject.SetActive(!grid);
+        foreach(var row in finishStrips)row.gameObject.SetActive(false);
     }
     public void GridFinish(GridRace race,bool online=false){
         Show(results);replays.Decided();ResultLayout(true,online);
         resultTitle.text=$"{race.order.Length} 车竞速　你排第 {System.Array.IndexOf(race.order,race.Player)+1}";
-        var rows=new string[race.order.Length];
-        for(int i=0;i<rows.Length;i++){
+        for(int i=0;i<race.order.Length;i++){
             var e=race.order[i];string time=e.retired?"退赛":e.Finished?Clock(e.finish):$"未完赛 · 第{race.Lap(e)}圈";
-            rows[i]=$"{i+1}　{e.Name}　　 {time}";
+            finishStrips[i].gameObject.SetActive(true);finishStrips[i].color=e==race.Player?raceAqua:Color.white;
+            finishNames[i].text=$"{i+1}     {(e==race.Player?"你":e.Name)}";finishTimes[i].text=time;
         }
-        standings.text=string.Join("\n",rows);Select(retry);
+        Select(retry);
     }
     static void Select(Button button){
         if(EventSystem.current)EventSystem.current.SetSelectedGameObject(button.gameObject);
@@ -222,8 +214,7 @@ public sealed class SessionPanel : MonoBehaviour {
         chooseAxle.GetComponentInChildren<Text>().text=spec.frontWheelDrive?"前桥差速器":"后桥差速器";
         partNumbers.text=(index+1).ToString("00")+"  /  "+total.ToString("00");
         partInfo.text=part.description;fittedName.text="车上已装　"+fitted.title;
-        chooseAxle.targetGraphic.color=axle?new Color(.20f,.42f,.39f):new Color(.13f,.20f,.23f);
-        chooseWheels.targetGraphic.color=!axle?new Color(.20f,.42f,.39f):new Color(.13f,.20f,.23f);
+        if(hall)hall.WorkshopSlot(axle,spec,part,fitted);
         installPart.interactable=part!=fitted;installLabel.text=part==fitted?"已装车":"安装到本车";
     }
     void ApplyVolume(){
@@ -259,18 +250,17 @@ public sealed class SessionPanel : MonoBehaviour {
             workshopCard.anchorMin=workshopCard.anchorMax=workshopCard.pivot=garageCard.pivot;
             workshopCard.anchoredPosition=garageCard.anchoredPosition;
         }
-        ((RectTransform)coach.transform).anchoredPosition=new Vector2(0,narrow?272:28);
-        var neighbour=narrow?sessionTitle.rectTransform.parent:speed.rectTransform.parent;
-        tyreTemperatures.Dock((RectTransform)neighbour,narrow);
+        FitRacePresentation(narrow);
         if(hall)hall.Scale();
     }
     void Show(GameObject screen){
+        if(screen!=garage && hall)hall.ClosePicker();
         QuietCoach();
         replays.Hide();
         if(workshop)workshop.SetActive(screen==workshop);
         settings.SetActive(screen==settings);garage.SetActive(screen==garage);hud.SetActive(screen==hud);loading.SetActive(screen==loading);results.SetActive(screen==results);
     }
-    public void Loading()=>Show(loading);
+    public void Loading(bool toRace=false){if(hall)hall.LoadingSheet(toRace);Show(loading);}
     public void ShowKeys(int mask){
         mask&=31;
         if(mask==lastKeys || keyCaps==null || keyCaps.Length!=5)return;
@@ -280,7 +270,15 @@ public sealed class SessionPanel : MonoBehaviour {
     }
     public void BindOpponent(RaceGhost opponent){
         map.Ghost=opponent;
-        if(opponent)mapKey.text="箭头 自车　圆点 "+opponent.Recording.title;
+        mapKey.gameObject.SetActive(opponent);
+        var frame=(RectTransform)mapTitle.transform.parent;
+        frame.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,opponent?155:132);
+        if(opponent){
+            mapKey.text="幽灵  "+opponent.Recording.title;
+            Place(mapKey,topLeft,12,-125,186,25);
+            mapKey.alignment=TextAnchor.MiddleLeft;mapKey.resizeTextForBestFit=true;
+            mapKey.resizeTextMinSize=11;mapKey.resizeTextMaxSize=14;
+        }
     }
     public void Garage(CarSpec spec,string course){
         bool entering=!garage.activeSelf;
@@ -293,17 +291,25 @@ public sealed class SessionPanel : MonoBehaviour {
         garageKeys.text="W 给油　 S 刹车／倒车　 A / D 转向\n空格 手刹"+(spec.competition?"":"　 漂移出弯自动短喷");
         launchLabel.text="开始计时赛";
     }
-    public void Drive(RaceCar car,Circuit c,RoadLayout layout,string name,Color paint){
+    public void Drive(RaceCar car,Circuit c,RoadLayout layout,string name,Color paint,bool online=false){
         map.Bind(car,c,layout,paint);mapTitle.text=name;
-        tyreTemperatures.Bind(car);
+        instrumentCar=null;
+        raceTrackName=name;
+        ResetRaceReadouts();
         mapKey.text="箭头 自车　◇ 下一计时门";
-        mode.text="计时赛";
-        driveKeys.text="W 给油　S 刹车／倒车\nA / D 转向　空格 手刹";
+        driveKeys.text="F7  遥测";
+        leave.GetComponentInChildren<Text>().text=online?"离开房间":"返回车库";
         Show(hud);startSignal.SetActive(false);coach.SetActive(false);monitor.SetActive(false);
     }
     public void Countdown(int seconds){
         startSignal.SetActive(true);signal.text=seconds>0?seconds.ToString():"起步";
         signalCaption.text=seconds>0?"准备发车":"计时开始";
+        for(int i=0;i<startLamps.Length;i++)startLamps[i].color=seconds==0?raceAqua:
+            i<4-seconds?new Color32(255,69,55,255):new Color32(67,65,64,255);
+    }
+    public void WaitForDrivers(){
+        signal.text="…";signalCaption.text="等待其他车手载入";
+        foreach(var lamp in startLamps)lamp.color=new Color32(67,65,64,255);
     }
     public void ClearSignal(){if(startSignal.activeSelf)startSignal.SetActive(false);}
     public static string Clock(float value){
@@ -314,19 +320,19 @@ public sealed class SessionPanel : MonoBehaviour {
     public void Instruments(RaceCar car,Circuit circuit,int lap,int next,
         float elapsed,float lapStart,float last,float best,bool showMonitor){
         map.SetGate(next);
-        tyreTemperatures.Refresh(car);
+        PresentVehicle(car,showMonitor);
         var spec=car.spec;
         speed.text=Mathf.RoundToInt(car.Speed*3.6f).ToString();
-        gear.text=car.Reversing?"倒":car.ManualGears?$"手{car.Gear+1}":(car.Gear+1).ToString();
+        gear.text=car.Reversing?"R":car.ManualGears?$"M{car.Gear+1}":(car.Gear+1).ToString();
         float rev=car.EngineRpm;
-        rpm.text=$"{rev:0}";rpmLabel.text=spec.competition?"转／分":"估算转／分";
+        rpm.text=$"{rev:0} RPM";
         float fraction=rev/(spec.competition?spec.competition.limiterRpm:spec.upshift);
-        revFill.rectTransform.anchorMax=new Vector2(Mathf.Clamp01(fraction),1);revFill.color=fraction>.92f?new Color(1,.38f,.27f):new Color(.32f,.86f,.72f);
-        driveStatus.text=car.BoostRemaining>0?$"短喷　{car.BoostRemaining:F1} 秒":
-            $"{(car.ManualGears?"手动":"自动")} · 侧滑 {car.SignedDriftAngle:+0;-0;0}°";
-        sessionTitle.text=Clock(elapsed-lapStart);
-        sessionData.text=$"圈数　{lap} / {circuit.laps}　　计时门　{next+1} / {circuit.gates.Length}";
-        lapData.text=$"上一圈　{(last>0?Clock(last):"—")}\n最快圈　{Clock(best)}";
+        revBand.SetReading(spec.frontWheelDrive,fraction);
+        if(map.Field==null){
+            sessionTitle.text=Clock(elapsed-lapStart);
+            sessionData.text=$"圈  {lap} / {circuit.laps}     门  {next+1} / {circuit.gates.Length}";
+            lapData.text=$"最佳  {Clock(best)}     上圈  {(last>0?Clock(last):"—")}";
+        }
         monitor.SetActive(showMonitor);
         if(!showMonitor)return;
         var input=car.AppliedInput;var cmd=car.AppliedCommand;

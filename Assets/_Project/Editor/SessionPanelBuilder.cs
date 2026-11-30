@@ -93,9 +93,10 @@ public static class SessionPanelBuilder {
             if(!p.signIn || !p.signIn.account){
                 var previous=p.signIn;AddSignIn(p);
                 if(previous)UnityEngine.Object.DestroyImmediate(previous.gameObject);
-            }
+            }else p.signIn.ApplyDaylight();
             var heading=p.garage.transform.Find("车库标题/标题");
             if(heading)heading.GetComponent<Text>().text="车队大厅";
+            p.garage.SetActive(false);
             PrefabUtility.SaveAsPrefabAsset(root,Path);
         }finally{PrefabUtility.UnloadPrefabContents(root);}
     }
@@ -114,7 +115,7 @@ public static class SessionPanelBuilder {
         var page=Group("车手登录",p.garage.transform);
         Paint(page,new Color32(16,26,35,255)).raycastTarget=true;
         var login=page.gameObject.AddComponent<LobbySignIn>();p.signIn=login;
-        var sheet=Card("登录与赛车展示",page,C,0,0,1000,460);login.sheet=sheet;
+        var sheet=Card("登录表单",page,C,0,0,394,460);login.sheet=sheet;
         sheet.GetComponent<Image>().color=new Color32(28,44,53,255);
         Rule(sheet,0,0,394,3,amber);
         var face=LoginFont();
@@ -156,20 +157,7 @@ public static class SessionPanelBuilder {
         login.login=LoginButton("登录",32,302,208,48,"登录",true,out _);
         login.register=LoginButton("注册账号",252,302,110,48,"注册账号",false,out _);
         login.offline=LoginButton("单机游玩",32,381,330,43,"单机游玩",false,out _);
-        var photo=Box("赛车展示",sheet,TL,394,0,606,460);login.photo=photo;
-        var cover=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/UI/Garage31.jpg");
-        Illustration(Box("车库实景",photo,TL,0,0,606,424),cover);
-        var footer=Box("车型",photo,BL,0,0,606,36);Paint(footer,ink);
-        TextAt(Box("车名",footer,TL,18,0,565,36),"柴田 31 号  /  GR86",17,white);
-        AddLoginCamera(login);page.SetAsLastSibling();
-    }
-    static void AddLoginCamera(LobbySignIn login){
-        if(login.backdrop)return;
-        var obj=new GameObject("登录背景相机");obj.transform.SetParent(login.transform,false);
-        var camera=obj.AddComponent<Camera>();camera.clearFlags=CameraClearFlags.SolidColor;
-        camera.backgroundColor=new Color32(16,26,35,255);camera.cullingMask=0;camera.depth=-100;
-        camera.allowHDR=false;camera.allowMSAA=false;camera.useOcclusionCulling=false;
-        login.backdrop=camera;
+        login.ApplyDaylight();page.SetAsLastSibling();
     }
     static void Garage(SessionPanel p,RectTransform screen){
         var brand=Card("车库标题",screen,TL,32,-28,253,72);
@@ -411,6 +399,7 @@ public static class SessionPanelBuilder {
             Type(Box("状态",load,C,0,0,340,80),"正在载入场地…",28,white,TextAnchor.MiddleCenter);
             p.hud.SetActive(false);p.results.SetActive(false);p.loading.SetActive(false);p.monitor.SetActive(false);p.coach.SetActive(false);p.startSignal.SetActive(false);
             AddSignIn(p);
+            p.garage.SetActive(false);
             PrefabUtility.SaveAsPrefabAsset(r.gameObject,Path);
         }finally{UnityEngine.Object.DestroyImmediate(r.gameObject);}
     }

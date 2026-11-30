@@ -35,7 +35,7 @@ public sealed class RoomCarPreview : MonoBehaviour {
             foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);
             var view=new GameObject("预览相机");view.transform.SetParent(stage.transform,false);
             var camera=view.AddComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<30;
-            camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.078f,.115f,.14f);
+            camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(0,0,0,0);
             camera.orthographic=true;camera.orthographicSize=Mathf.Max(1,bounds.extents.z*.68f);
             camera.nearClipPlane=.1f;camera.farClipPlane=30;
             view.transform.position=bounds.center+new Vector3(6,2.6f,7);

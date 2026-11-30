@@ -6,8 +6,9 @@ namespace Apex {
 public sealed partial class OnlineLobby:MonoBehaviour {
     RaceSession race;SessionPanel p;OnlineRace net;
     RectTransform screen,card,palette,workPalette;
+    Image pageStock;
     CanvasGroup garageControls;
-    enum Page { Home,Login,Rooms,Social,Chat,Records }
+    enum Page { Home,Login,Rooms,Social,Chat,Records,Account,Event,Track,LeaveRoom }
     Page page;
     public bool IsOpen=>page!=Page.Home;
     Button close,create,join,start,leave,trackChoice,carChoice,diffChoice,wheelChoice;
@@ -19,7 +20,7 @@ public sealed partial class OnlineLobby:MonoBehaviour {
     InputField code;
     Text title,status,roomTitle,startHint,startLabel;
     Button[] garageSwatches,roomSwatches,shopSwatches;
-    readonly Color dark=new Color32(16,28,34,253),mint=new Color32(95,222,186,255);
+    readonly Color dark=new Color32(247,237,223,255),mint=new Color32(97,75,61,255);
     static readonly Vector2 TL=new Vector2(0,1);
     public void Build(RaceSession session,OnlineRace network){
         race=session;p=race.panel;net=network;p.hall=this;
@@ -31,28 +32,44 @@ public sealed partial class OnlineLobby:MonoBehaviour {
         Rect(workPalette,0,1,20,-398,314,38);
         var wr=p.workshopCard;wr.sizeDelta=new Vector2(wr.sizeDelta.x,512);
         screen=Group(parent,"联机大厅");screen.anchorMin=Vector2.zero;screen.anchorMax=Vector2.one;screen.offsetMin=screen.offsetMax=Vector2.zero;
-        screen.gameObject.AddComponent<Image>().color=new Color(0.025f,.045f,.06f,.77f);
+        screen.gameObject.AddComponent<Image>().color=new Color(.18f,.13f,.08f,.19f);
+        pageStock=DaylightUI.Picture(screen,"内页纸张","PagePaper");
+        DaylightUI.Page(pageStock);
+        pageStock.rectTransform.anchorMin=Vector2.zero;pageStock.rectTransform.anchorMax=new Vector2(1,.855f);
+        pageStock.rectTransform.offsetMin=pageStock.rectTransform.offsetMax=Vector2.zero;
         card=Group(screen,"联机面板");Rect(card,.5f,.5f,0,0,560,512);card.gameObject.AddComponent<Image>().color=dark;
         BuildRoomBrowser();
         BuildStartingGrid();
-        BuildSocial();BuildChat();BuildRecords();
+        BuildSocial();BuildChat();BuildRecords();BuildAccount();
+        BuildDayTickets(parent);BuildWorkshopPages();
         p.signIn.Bind(net,Close);ShowPage(Page.Login);Refresh();
     }
     void ShowPage(Page destination){
+        if(picking && destination!=Page.Home)SetPicker(false);
         if(page!=destination){roomFeedback="";code.SetTextWithoutNotify("");}
         page=destination;
         bool sheet=page!=Page.Home && page!=Page.Login;
+        p.garageCard.gameObject.SetActive(page==Page.Home && !picking);
+        if(brand)brand.gameObject.SetActive(page!=Page.Login);
+        homeVeil.gameObject.SetActive(page==Page.Home && !picking);
+        carStrip.gameObject.SetActive(page==Page.Home && !picking);
         garageControls.interactable=garageControls.blocksRaycasts=page==Page.Home;
-        navigation.gameObject.SetActive(page==Page.Home);
+        navigation.gameObject.SetActive(!picking && page!=Page.Login && page!=Page.Account && page!=Page.LeaveRoom);
         screen.gameObject.SetActive(sheet);
-        card.gameObject.SetActive(page==Page.Rooms);
+        pageStock.gameObject.SetActive(sheet && page!=Page.Account && page!=Page.LeaveRoom);
+        card.gameObject.SetActive(page==Page.Rooms || page==Page.LeaveRoom);
+        confirmLeave.gameObject.SetActive(page==Page.LeaveRoom);
+        roomControls.interactable=roomControls.blocksRaycasts=page==Page.Rooms;
         socialOverlay.gameObject.SetActive(page==Page.Social);
         chatCard.gameObject.SetActive(page==Page.Chat);
         recordOverlay.gameObject.SetActive(page==Page.Records);
+        accountCard.gameObject.SetActive(page==Page.Account);
+        eventCard.gameObject.SetActive(page==Page.Event);
+        trackPicker.gameObject.SetActive(page==Page.Track);
         if(page==Page.Login){
             p.signIn.gameObject.SetActive(true);p.signIn.transform.SetAsLastSibling();
         }else p.signIn.Dismiss();
-        if(sheet)screen.SetAsLastSibling();
+        if(sheet){screen.SetAsLastSibling();brand.SetAsLastSibling();navigation.SetAsLastSibling();}
         Scale();
     }
     public void Open(){
@@ -86,12 +103,19 @@ public sealed partial class OnlineLobby:MonoBehaviour {
     Text Label(Transform parent,string value,int size,float x,float y,float w,float h){
         var r=Group(parent,value);Rect(r,0,1,x,-y,w,h);
         var label=r.gameObject.AddComponent<Text>();label.font=p.garageKeys.font;label.fontSize=size;
-        label.alignment=TextAnchor.MiddleLeft;label.color=Color.white;label.text=value;label.raycastTarget=false;
+        label.alignment=TextAnchor.MiddleLeft;label.color=DaylightUI.Ink;label.text=value;label.raycastTarget=false;
         label.supportRichText=false;return label;
     }
     Button Button(Transform parent,string name,UnityEngine.Events.UnityAction action){
         var b=Instantiate(p.track,parent);b.name=name;b.interactable=true;b.onClick=new Button.ButtonClickedEvent();b.onClick.AddListener(action);
-        var label=b.GetComponentInChildren<Text>();label.text=name;label.fontSize=17;return b;
+        b.transform.localRotation=Quaternion.identity;
+        var face=b.GetComponent<Image>();face.sprite=null;face.color=Color.white;
+        face.type=Image.Type.Simple;b.targetGraphic=face;
+        b.colors=ColorBlock.defaultColorBlock;
+        var label=b.GetComponentInChildren<Text>();label.text=name;label.fontSize=17;label.color=Color.white;
+        label.CrossFadeColor(Color.white,0,true,true);
+        label.rectTransform.offsetMin=label.rectTransform.offsetMax=Vector2.zero;
+        label.alignment=TextAnchor.MiddleCenter;StyleTicket(b,paper,ink,17);return b;
     }
     InputField Input(Transform parent,string hint,float x,float y,float width,bool secret){
         var field=Instantiate(p.replays.nameField,parent);field.name=hint;field.gameObject.SetActive(true);
@@ -101,7 +125,7 @@ public sealed partial class OnlineLobby:MonoBehaviour {
         var placeholder=field.placeholder as Text;
         if(!placeholder){placeholder=Instantiate(field.textComponent,field.textComponent.transform.parent);field.placeholder=placeholder;}
         placeholder.text=hint;placeholder.color=new Color(.7f,.76f,.78f);placeholder.raycastTarget=false;
-        LobbyInputStyle.Apply(field);return field;
+        LobbyInputStyle.Apply(field);DaylightUI.PaperField(field);return field;
     }
     Button[] Swatches(RectTransform parent){
         var buttons=new Button[4];
@@ -126,54 +150,46 @@ public sealed partial class OnlineLobby:MonoBehaviour {
     public void Refresh(){
         if(!navigation)return;
         RefreshNavigation();
+        if(homeHeading)homeHeading.text=net.Account.Length>0?"在线大厅":"单机大厅";
         if(page==Page.Login)p.signIn.Feedback(net.Status,net.Connected,race.State==RaceSession.Phase.Lobby);
         if(page==Page.Social)SocialRefresh();
         p.changeCar.interactable=p.openWorkshop.interactable=true;p.track.interactable=!net.InRoom || net.Owner==net.Account;
         p.openSettings.interactable=!net.InRoom;
         if(race.State==RaceSession.Phase.Lobby)p.launchLabel.text=net.InRoom?(net.CanStart?"开始好友赛":"返回联机房间"):race.RacingGrid?"开始四车竞速":"开始计时赛";
         Paint(garageSwatches);Paint(shopSwatches);Paint(roomSwatches);
+        RefreshPicker();
+        if(page==Page.LeaveRoom && !net.InRoom){Close();return;}
         if(page!=Page.Rooms)return;
         bool room=net.InRoom;
         title.text=room?"房间 "+net.Room:"比赛房间";
         UpdateRoomControls();
-        Rect(card,.5f,.5f,0,0,room?984:588,room?538:322);
+        Rect(card,.5f,.5f,0,0,room?984:836,room?538:433);
         roomBrowser.gameObject.SetActive(!room);roomPanel.gameObject.SetActive(room);
         inviteInbox.GetComponentInChildren<Text>(true).text=net.Invites.Length>0?"房间邀请　("+net.Invites.Length+")":"房间邀请";
         Scale();
         if(room)ShowRoom();
     }
     public void Layout(Button mode,Button rules,Button oldLivery,bool ghost,bool grid){
-        // Three horizontal groups keep the car visible above the garage dock.
-        var dock=p.garageCard;Rect(dock,.5f,0,0,15,1050,190);
+        var dock=p.garageCard;
         foreach(Transform t in dock){
             if(t.name=="车辆标签" || t.name=="场地标签" || t.name=="分隔线")t.gameObject.SetActive(false);
             if(t.GetComponent<Image>() && t.childCount==0 && !t.GetComponent<Button>())t.gameObject.SetActive(false);
         }
         oldLivery.gameObject.SetActive(false);
-        Rect(p.carName,0,1,20,-9,327,42);p.carName.fontSize=25;
-        Rect(p.carData,0,1,20,-53,330,27);
-        Rect(palette,0,1,20,-91,314,38);
-        Rect(p.changeCar,0,1,20,-139,133,35);Rect(p.openWorkshop,0,1,163,-139,155,35);
-        Rect(p.location,0,1,365,-10,294,42);p.location.alignment=TextAnchor.MiddleLeft;
-        Rect(p.garageKeys,0,1,365,-53,315,31);
-        Rect(p.track,0,1,365,-91,145,36);Rect(p.openSettings,0,1,521,-91,145,36);
-        Rect(p.replays.open,0,1,365,-139,301,35);
-        Rect(mode,0,1,706,-18,317,35);Rect(rules,0,1,706,-63,317,35);
-        Rect(p.launch,0,1,706,-119,317,54);p.changeCar.interactable=true;
+        LayoutTickets(mode,rules,ghost);
         if(net.InRoom)p.launchLabel.text="返回联机房间";
         Scale();Refresh();
     }
     public void Scale(){
-        if(!p || !screen)return;
+        if(!p || !pickerDock || !accountCard)return;
         var area=((RectTransform)p.transform).rect;
         if(area.width<=16 || area.height<=16)return;
-        var scale=Mathf.Min(1,Mathf.Max(.2f,(area.width-24)/1050));
         ScaleNavigation(area.width);
-        Rect(p.garageCard,.5f,0,0,15,1050,190);p.garageCard.localScale=Vector3.one*scale;
-        card.localScale=Vector3.one*Mathf.Min(1,(area.width-16)/card.sizeDelta.x,(area.height-16)/card.sizeDelta.y);
-        if(recordCard)recordCard.localScale=Vector3.one*Mathf.Min(1,(area.width-16)/recordCard.sizeDelta.x,(area.height-16)/recordCard.sizeDelta.y);
-        if(chatCard)chatCard.localScale=Vector3.one*Mathf.Min(1,(area.width-16)/chatCard.sizeDelta.x,(area.height-16)/chatCard.sizeDelta.y);
-        if(socialCard)socialCard.localScale=Vector3.one*Mathf.Min(1,(area.width-16)/socialCard.sizeDelta.x,(area.height-16)/socialCard.sizeDelta.y);
+        ScaleTickets(area);ScaleWorkshopPages(area);
+        accountCard.localScale=Vector3.one*Mathf.Min(1,(area.width-20)/408,(area.height-20)/202);
+        FitPaper(recordCard,area);
+        FitPaper(chatCard,area);
+        FitPaper(socialCard,area);FitPaper(card,area);FitPaper(eventCard,area);FitPaper(trackPicker,area);
     }
 }
 }

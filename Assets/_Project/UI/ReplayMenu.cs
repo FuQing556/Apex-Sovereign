@@ -80,7 +80,8 @@ public sealed class ReplayMenu:MonoBehaviour {
             b.interactable=saving?(shelf.At(0)==null?i==0:i>0):item!=null;
             string detail=item==null?"空":item.Title+"    "+SessionPanel.Clock(item.info.Duration)+(item==shelf.Active?"　参赛中":"");
             b.GetComponentInChildren<Text>().text=Label(i)+"　　"+detail;
-            b.targetGraphic.color=i==selected?new Color32(43,102,86,255):new Color32(36,50,59,255);
+            DaylightUI.Ticket(b,i==selected?DaylightUI.Primary:DaylightUI.Light);
+            b.GetComponentInChildren<Text>().color=i==selected?DaylightUI.Paper:DaylightUI.Ink;
         }
         heading.text=saving?"保存本场幽灵":"参赛幽灵";
         nameField.gameObject.SetActive(saving);
