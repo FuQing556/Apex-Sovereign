@@ -119,9 +119,11 @@ namespace Apex.Editor {
         }
         static Transform Named(Transform root,string name)=>root.GetComponentsInChildren<Transform>(true).Single(t=>t.name==name);
         public static void AddTyrePlume(RaceCar car){
-            var mat=MaterialAsset(CarDir+"Materials/Tyre smoke.mat","Universal Render Pipeline/Particles/Unlit");
-            mat.SetTexture("_BaseMap",Load<Texture2D>(CarDir+"TyrePlume.png"));
-            mat.SetColor("_BaseColor",Color.white);Transparent(mat);EditorUtility.SetDirty(mat);
+            const string shaderName="Apex/Tyre Aerosol";
+            var mat=MaterialAsset(CarDir+"Materials/Tyre smoke.mat",shaderName);
+            mat.shader=Shader.Find(shaderName);
+            mat.SetTexture("_BaseMap",Load<Texture2D>("Assets/_Project/Vehicles/Tyre aerosol density.png"));
+            EditorUtility.SetDirty(mat);
             if(!car.TryGetComponent<TyreSlipPlume>(out var fx))fx=car.gameObject.AddComponent<TyreSlipPlume>();
             fx.plume=mat;
         }

@@ -50,7 +50,9 @@ Material:
     - _BlueDome: {r: 0, g: 0, b: 0, a: 0}
     - _ChannelLightA: {r: 0, g: 0, b: 0, a: 0}
     - _ChannelLightB: {r: 0, g: 0, b: 0, a: 0}
+    - _InnerBuoyTiming: {r: 3, g: 0.4, b: 0.65, a: 0}
     - _LandingLight: {r: 0, g: 0, b: 0, a: 0}
+    - _OuterBuoyTiming: {r: 4, g: 1.9, b: 0.7, a: 0}
     - _RoseDome: {r: 0, g: 0, b: 0, a: 0}
     - _WheelLights: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []

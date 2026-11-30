@@ -45,7 +45,28 @@ public static class StraightLineCheck {
         }
         public override string ToString()=>FormattableString.Invariant($"rawSlip={rawSlip:F2}, scrub={scrubSpeed:F2} m/s, mark={deposit:F3}, squeal={squeal:F3}, brake={brakePedal:F2}, frontBar={brakeBar:F1}");
     }
-    public static string RunTyreFeedback(){
+    public static string RunTyreFeedback()=>RunTyreFeedback(null);
+    [MenuItem("Apex/Checks/Vehicles/Trace third to fourth gear in Play Mode")]
+    static void ShiftTraceMenu()=>Debug.Log(RunShiftTrace());
+    public static string RunShiftTrace(){
+        var trace=new System.Text.StringBuilder("car,throttle,shift_s,speed_kmh,engine_rpm,shaft_rpm,combustion_pedal,clutch_engagement,axle_nm,front_bar,rear_bar,hand_bar\n");
+        RunTyreFeedback(trace);
+        return trace.ToString();
+    }
+    readonly struct ShiftSample {
+        readonly float speed,rpm,shaft,firing,clutch,torque,frontBar,rearBar,handBar;
+        public ShiftSample(RaceCar car){
+            int first=car.spec.frontWheelDrive?0:2;
+            torque=car.wheels[first].motorTorque+car.wheels[first+1].motorTorque;
+            var d=car.Driveline;var c=car.CompetitionChassis;
+            speed=car.Speed*3.6f;rpm=d.EngineRpm;shaft=d.ShaftRpm;firing=d.FiringThrottle;clutch=d.Engagement;
+            frontBar=c.FrontBar;rearBar=c.RearBar;handBar=c.HandBar;
+        }
+        public void Write(System.Text.StringBuilder trace,string name,float throttle,float time){
+            trace.AppendLine(FormattableString.Invariant($"{name},{throttle:F2},{time:F2},{speed:F4},{rpm:F2},{shaft:F2},{firing:F4},{clutch:F4},{torque:F2},{frontBar:F2},{rearBar:F2},{handBar:F2}"));
+        }
+    }
+    static string RunTyreFeedback(System.Text.StringBuilder trace){
         if(!Application.isPlaying)throw new InvalidOperationException("Run in Play Mode.");
         var report=new System.Text.StringBuilder();
         var marks=AssetDatabase.LoadAssetAtPath<TyreMarkField>("Assets/_Project/Race/TyreMarks.prefab");
@@ -64,6 +85,7 @@ public static class StraightLineCheck {
                 var prefab=AssetDatabase.LoadAssetAtPath<RaceCar>(path);
                 var cases=new[]{(RoadCover.Asphalt,1f),(RoadCover.Kerb,1f),(RoadCover.Grass,1f),(RoadCover.Asphalt,.5f)};
                 foreach(var (brakingSurface,throttle) in cases){
+                    if(trace!=null && brakingSurface!=RoadCover.Asphalt)continue;
                     surface.cover=RoadCover.Asphalt;
                     var car=UnityEngine.Object.Instantiate(prefab,new Vector3(0,.35f,0),Quaternion.identity,new InstantiateParameters{scene=scene});
                     car.Chassis.interpolation=RigidbodyInterpolation.None;
@@ -75,29 +97,42 @@ public static class StraightLineCheck {
                     int observed=0,window=0,historyIndex=0;
                     var history=new PeakFeedback[10];
                     PeakFeedback peak=default,before=default;
-                    float peakTime=0,sixty=0,hundred=0;
+                    float peakTime=0,shiftStart=0,firstFiring=0,fullFiring=0,sixty=0,hundred=0;
                     for(int i=0;i<3000;i++){
-                        int from=car.Gear;Step();
+                        int from=car.Gear;
+                        // Keep the last third-gear state before the shift request, including gear torque.
+                        ShiftSample preShift=trace!=null && from==2?new ShiftSample(car):default;
+                        Step();
+                        if(trace!=null && from==2 && car.Gear==3)preShift.Write(trace,car.spec.name,throttle,0);
                         float seconds=(i+1)*.02f;
                         float kph=car.ForwardSpeed*3.6f;
                         if(sixty==0 && kph>=60)sixty=seconds;
                         if(hundred==0 && kph>=100)hundred=seconds;
                         if(car.Gear>from){
-                            observed++;window=40;peak=before=default;peakTime=0;
+                            observed++;window=trace!=null && car.Gear==3?60:40;peak=before=default;peakTime=0;
+                            shiftStart=seconds-.02f;firstFiring=fullFiring=0;
                             foreach(var v in history)before.Include(v);
                         }
                         PeakFeedback sample=default;sample.Measure(car,marks,sounds);
                         history[historyIndex]=sample;historyIndex=(historyIndex+1)%history.Length;
                         if(window<=0)continue;
-                        if(sample.scrubSpeed>peak.scrubSpeed)peakTime=(41-window)*.02f;
+                        int windowLength=trace!=null && car.Gear==3?60:40;
+                        float sinceShift=(windowLength+1-window)*.02f;
+                        if(trace!=null && car.Gear==3)new ShiftSample(car).Write(trace,car.spec.name,throttle,sinceShift);
+                        if(firstFiring==0 && car.Driveline.FiringThrottle>0)firstFiring=sinceShift;
+                        if(fullFiring==0 && car.Driveline.FiringThrottle>=throttle-.0001f)fullFiring=sinceShift;
+                        if(sample.scrubSpeed>peak.scrubSpeed)peakTime=sinceShift;
                         peak.Include(sample);
                         if(--window!=0)continue;
                         if(peak.brakePedal>0 || peak.brakeBar>1)
                             throw new InvalidOperationException("Unexpected braking on straight upshift: "+peak);
+                        // Both production cars resume firing during clutch take-up on this straight.
+                        if(trace==null && car.Gear==3 && (firstFiring<=0 || firstFiring>.221f || fullFiring<=0 || fullFiring>.421f))
+                            throw new InvalidOperationException($"Delayed third-to-fourth combustion on {car.spec.name} at {throttle} throttle: {firstFiring:F2}/{fullFiring:F2}s.");
                         if((throttle<=.5f || car.spec.frontWheelDrive) && (peak.deposit>.08f || peak.squeal>.05f))
                             throw new InvalidOperationException("Scrub during a clean straight upshift on "+car.spec.name+": "+peak);
                         if(brakingSurface==RoadCover.Asphalt)
-                            report.AppendLine(FormattableString.Invariant($"{car.spec.name} throttle={throttle:F2} {car.Gear}→{car.Gear+1} before[-.20,0]: {before}; after[0,.80]: {peak}; scrubPeakAt={peakTime:F2}s"));
+                            report.AppendLine(FormattableString.Invariant($"{car.spec.name} throttle={throttle:F2} {car.Gear}→{car.Gear+1} at {shiftStart:F2}s before[-.20,0]: {before}; after[0,{windowLength*.02f:F2}]: {peak}; scrubPeakAt={peakTime:F2}s; first/full firing={firstFiring:F2}/{fullFiring:F2}s (0=outside window)"));
                         if(observed>=3)break;
                     }
                     if(observed<3)throw new InvalidOperationException("Did not see three upshifts on "+car.spec.name);

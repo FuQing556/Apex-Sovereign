@@ -1,5 +1,10 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Apex.Editor {
 internal static class MarinaSkylineBake {
@@ -7,6 +12,108 @@ internal static class MarinaSkylineBake {
     static readonly int[] views={0,2,5,7,10,13};
     static readonly int[] facades={0x526a76,0x705d60,0x425e6a,0x5c6479,0x856f68,0x40626a};
     static readonly int[] crowns={0x68e7ff,0xff559a,0x77e9fc};
+    const string RoofLightsName="Red aircraft obstruction beacons";
+
+    // Preserve the actual highest rendered roof edge. The footprint collider ends
+    // below the plant room, and the towers have different crowns and setbacks.
+    sealed class Roof {
+        public readonly Bounds bounds;
+        public float top=float.NegativeInfinity;
+        public Vector3 left,right,front,back;
+
+        public Roof(BoxCollider footprint){bounds=footprint.bounds;}
+
+        public void Sample(Vector3 vertex){
+            if(vertex.y<bounds.max.y+.3f || vertex.y>bounds.max.y+42 ||
+               Mathf.Abs(vertex.x-bounds.center.x)>bounds.extents.x+.8f ||
+               Mathf.Abs(vertex.z-bounds.center.z)>bounds.extents.z+.8f)return;
+            if(vertex.y>top+.005f){
+                top=vertex.y;left=right=front=back=vertex;return;
+            }
+            if(vertex.y<top-.005f)return;
+            if(vertex.x<left.x)left=vertex;
+            if(vertex.x>right.x)right=vertex;
+            if(vertex.z<back.z)back=vertex;
+            if(vertex.z>front.z)front=vertex;
+        }
+    }
+
+    static Vector2Int RoofCell(Vector3 p)=>new(Mathf.FloorToInt(p.x/80),Mathf.FloorToInt(p.z/80));
+
+    static void BakeRoofLights(Circuit course,Transform district,string folder){
+        var roofs=course.GetComponentsInChildren<BoxCollider>()
+            .Where(c=>c.name=="Building footprint" && c.size.y>=72).Select(c=>new Roof(c)).ToList();
+        var blocks=new Dictionary<Vector2Int,List<Roof>>();
+        foreach(var roof in roofs){
+            var min=RoofCell(roof.bounds.min-Vector3.one);
+            var max=RoofCell(roof.bounds.max+Vector3.one);
+            for(int x=min.x;x<=max.x;x++)for(int z=min.y;z<=max.y;z++){
+                var cell=new Vector2Int(x,z);
+                if(!blocks.TryGetValue(cell,out var block))blocks.Add(cell,block=new List<Roof>());
+                block.Add(roof);
+            }
+        }
+        var meshes=new List<MeshFilter>();
+        foreach(string area in MarinaCurtainWallBake.Districts){
+            var bank=course.transform.Find(area);
+            if(bank)meshes.Add(bank.GetComponent<MeshFilter>());
+        }
+        foreach(Transform child in district){
+            if(child.name.StartsWith("Skyline lanterns ",StringComparison.Ordinal) ||
+               child.name.StartsWith("Skyline view ",StringComparison.Ordinal))meshes.Add(child.GetComponent<MeshFilter>());
+        }
+        foreach(var filter in meshes){
+            if(!filter || !filter.sharedMesh)continue;
+            var transform=filter.transform.localToWorldMatrix;
+            foreach(var vertex in filter.sharedMesh.vertices){
+                var p=transform.MultiplyPoint3x4(vertex);
+                if(p.y<70 || !blocks.TryGetValue(RoofCell(p),out var block))continue;
+                foreach(var roof in block)roof.Sample(p);
+            }
+        }
+        var lamps=new MarinaSignalLights();
+        var placed=new List<Vector2>();
+        int count=0;
+        foreach(var roof in roofs.Where(r=>r.top>0).OrderByDescending(r=>r.top)){
+            var centre=new Vector2(roof.bounds.center.x,roof.bounds.center.z);
+            float spacing=roof.bounds.size.y>=125?90:140;
+            if(placed.Exists(c=>(c-centre).sqrMagnitude<spacing*spacing))continue;
+            placed.Add(centre);
+            var a=roof.left;var b=roof.right;
+            if((roof.front-roof.back).sqrMagnitude>(b-a).sqrMagnitude){a=roof.front;b=roof.back;}
+            float phase=Mathf.Repeat(centre.x*.0317f+centre.y*.0981f,1.60f);
+            var red=new Color32(255,36,24,255);
+            lamps.Add(district.InverseTransformPoint(a+up*.27f),red,.23f,period:1.60f,phase:phase,duration:.47f);count++;
+            if(roof.bounds.size.y>=108 && (b-a).sqrMagnitude>=23*23){
+                lamps.Add(district.InverseTransformPoint(b+up*.27f),red,.23f,period:1.60f,phase:phase,duration:.47f);count++;
+            }
+        }
+        if(count==0)throw new InvalidOperationException("No high roof surfaces found for Marina obstruction lights.");
+        lamps.Save(folder,RoofLightsName,district);
+        Debug.Log($"Marina aviation lights: {count} red beacons across {placed.Count} roofs.");
+    }
+
+    [MenuItem("Apex/Maps/Refresh Marina roof obstruction lights")]
+    public static void RefreshRoofLights(){
+        if(EditorApplication.isPlaying)throw new InvalidOperationException("Refresh roof lights in Edit Mode.");
+        const string path="Assets/_Project/Scenes/MarinaBay.unity";
+        var scene=SceneManager.GetSceneByPath(path);
+        bool opened=!scene.isLoaded;
+        if(!opened && scene.isDirty)
+            throw new InvalidOperationException("Save pending Marina edits before refreshing the roof lights.");
+        if(opened)scene=EditorSceneManager.OpenScene(path,OpenSceneMode.Additive);
+        try{
+            var course=scene.GetRootGameObjects().SelectMany(g=>g.GetComponentsInChildren<Circuit>()).Single();
+            var district=course.transform.Find("Marina city districts");
+            if(!district)throw new InvalidOperationException("Marina city districts have not been built.");
+            BakeRoofLights(course,district,"Assets/_Project/Tracks/MarinaBay");
+            var marker=district.Find(RoofLightsName);
+            AssetDatabase.SaveAssetIfDirty(marker.GetComponent<MeshFilter>().sharedMesh);
+            AssetDatabase.SaveAssetIfDirty(marker.GetComponent<MeshRenderer>().sharedMaterial);
+            EditorSceneManager.MarkSceneDirty(scene);
+            if(!EditorSceneManager.SaveScene(scene))throw new InvalidOperationException("Could not save Marina roof lights.");
+        }finally{if(opened)EditorSceneManager.CloseScene(scene,true);}
+    }
 
     static void CrownLamps(MarinaGeometry g,Vector3 p,Vector3 f,float w,float d,float thickness,int ink){
         var r=Vector3.Cross(up,f);
@@ -192,6 +299,7 @@ internal static class MarinaSkylineBake {
             windows.Save(path,label+"curtain wall and podium",parent,glass);
         }
         SecondaryTowers(candidates,selected,parent,path,city);
+        BakeRoofLights(course,parent,path);
         Debug.Log($"Marina skyline: {selected.Count} towers visible across {views.Length} approach sightlines.");
     }
 }

@@ -254,6 +254,9 @@ public static class MarinaNightLightingBake {
             if(old)UnityEngine.Object.DestroyImmediate(old.gameObject);
             MarinaPalmBake.Install(course.transform);
             var map=new MarinaStreets();var river=new MarinaRiver(map);
+            var harbour=course.transform.Find("Race night - streets and harbour");
+            var city=MarinaBayBuilder.MaterialAt("City night",Night);
+            new MarinaHarbour(map,river,harbour,Folder,city).Build();
             var district=MarinaBayBuilder.MaterialAt("City district architecture","Apex/Marina District");
             new MarinaCityDistricts(map,river,course.transform,Folder,district).Build();
             EditorSceneManager.MarkSceneDirty(scene);

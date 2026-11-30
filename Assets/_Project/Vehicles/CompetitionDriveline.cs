@@ -38,21 +38,37 @@ public sealed class CompetitionDriveline {
         ShaftRpm = wheelRpm * ratio;
         Charge = Mathf.MoveTowards(Charge, pedal, dt / (pedal > Charge ? setup.boostFillSeconds : setup.boostReleaseSeconds));
         float rpm = EngineRpm;
+        float syncBand = Mathf.Max(80, .035f * Mathf.Abs(ShaftRpm));
+        float excessRpm = rpm - ShaftRpm;
         if(matchingUpshift && shiftTime<=0 && (clutchPedal>.1f || !enabled || reactionLimit<=0 ||
-            rpm-ShaftRpm<=Mathf.Max(80,.035f*Mathf.Abs(ShaftRpm))))matchingUpshift=false;
+            excessRpm<=syncBand))matchingUpshift=false;
         if(rpm>=setup.limiterRpm) FuelCut=true;
         if(rpm<=setup.limiterResumeRpm) FuelCut=false;
         float mapRpm = Mathf.Max(spec.idle,rpm);
         float fullTorque = spec.enginePowerMap ? spec.enginePowerMap.TorqueNm(mapRpm) : spec.engineNm.Evaluate(mapRpm);
+        float boostedTorque = fullTorque * Mathf.Lerp(setup.minimumBoostTorqueFraction,1,Charge);
         // The driver's pedal stays down through a flat upshift. Interrupt combustion
         // while unloaded, then restore torque progressively as the clutch takes up.
         float shiftTorque = 1;
         if (upshiftRecoveryRemaining > 0) {
+            // Overlap combustion recovery with the final part of clutch take-up.
+            // A large positive rev mismatch still needs a full cut to slow the crank.
+            if (shiftTime <= 0) {
+                float allowed = 1;
+                if (matchingUpshift) {
+                    allowed = 1 - Mathf.InverseLerp(syncBand, 4 * syncBand, excessRpm);
+                    // Leave net clutch drag to bring the crank down even at full pedal in a low gear.
+                    float demandNm = pedal * boostedTorque;
+                    if (demandNm > 0)
+                        allowed = Mathf.Min(allowed, Mathf.Min(.5f, .35f * Mathf.Max(0,ClutchNm) / demandNm));
+                }
+                float remaining = Mathf.Max(upshiftRecoveryRemaining - dt, (1 - allowed) * setup.clutchEngagementSeconds);
+                upshiftRecoveryRemaining = Mathf.Clamp(remaining, 0, upshiftRecoveryRemaining);
+            }
             shiftTorque = Mathf.SmoothStep(0, 1, 1-upshiftRecoveryRemaining/setup.clutchEngagementSeconds);
-            if (shiftTime <= 0 && !matchingUpshift) upshiftRecoveryRemaining = Mathf.Max(0,upshiftRecoveryRemaining-dt);
         }
         FiringThrottle = FuelCut ? 0 : pedal * shiftTorque;
-        float gasTorque = fullTorque * FiringThrottle * Mathf.Lerp(setup.minimumBoostTorqueFraction,1,Charge);
+        float gasTorque = boostedTorque * FiringThrottle;
         float drag = setup.overrunNm * Mathf.InverseLerp(spec.idle,spec.upshift,rpm) * (1-FiringThrottle);
         float inertia = setup.engineInertia;
         float freeOmega = Mathf.Max(0, omega + (gasTorque-drag) * dt / inertia);
@@ -61,7 +77,8 @@ public sealed class CompetitionDriveline {
         float target = enabled && shiftTime <= 0 ? launch * (1-Mathf.Clamp01(clutchPedal)) : 0;
         Engagement = Mathf.Min(1-Mathf.Clamp01(clutchPedal), Mathf.MoveTowards(Engagement,target,dt/setup.clutchEngagementSeconds));
         if (!enabled) Engagement = 0;
-        shiftTime = Mathf.Max(0,shiftTime-dt);
+        // Treat a sub-microsecond residual as zero at the physics tick boundary.
+        shiftTime = shiftTime <= dt + .000001f ? 0 : shiftTime - dt;
         // Equivalent angular impulse required to synchronize both inertias this step.
         // The previous wheel step also contained tyre, brake and damping reactions.
         // Treating grounded wheels as free flywheels here makes the clutch slip indefinitely.

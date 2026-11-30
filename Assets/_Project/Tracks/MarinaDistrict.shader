@@ -61,6 +61,13 @@ Shader "Apex/Marina District" {
                 float aa=clamp(fw*.48,.012,1.0);
                 return smoothstep(base-aa,base+aa,y)-smoothstep(base+1-aa,base+1+aa,y);
             }
+            // Fraction of a screen pixel covered by a periodic light strip.
+            // Integrating before shading keeps a subpixel luminaire from sparkling.
+            float FixtureCoverage(float bay,float footprint,float start,float width){
+                float2 ends=bay+float2(-.5,.5)*footprint;
+                float2 areas=floor(ends)*width+clamp(frac(ends)-start,0,width);
+                return saturate((areas.y-areas.x)/footprint);
+            }
             half4 Frag(Vary i):SV_Target {
                 float3 n=normalize(i.n),eye=GetWorldSpaceNormalizeViewDir(i.w);
                 float3 zenith=float3(.105,.15,.23);
@@ -96,6 +103,18 @@ Shader "Apex/Marina District" {
                     // The atlas already contains pools of desk light. A closed
                     // suite has no interior emission, regardless of its distance.
                     float3 interior=room*whiteBalance*(.78+floorChange*.46);
+                    float roomValue=dot(room,float3(.22,.61,.17));
+                    if(!workshop){
+                        // Lift light already falling on desks and walls. Partitions
+                        // keep the black levels in the photograph. The ceiling lamp
+                        // sits behind the glazing and follows its existing parallax.
+                        float officeHeight=smoothstep(10,17,i.w.y);
+                        interior*=1+officeHeight*(.06+.28*smoothstep(.022,.18,roomValue));
+                        float fixtureX=FixtureCoverage(bay.x+motion.x,fw.x,.27,.46);
+                        float fixtureY=FixtureCoverage(bay.y+motion.y,fw.y,.71,.045);
+                        float fixture=fixtureX*fixtureY*officeHeight*lerp(.22,.74,floorChange);
+                        interior+=whiteBalance*fixture;
+                    }
                     float fres=pow(1-saturate(abs(dot(n,eye))),3);
                     float3 glassTint=(float3(.0027,.0054,.0093)+spill*(.002+.006*fres))*i.visibility;
                     if(glass)glassTint+=min(1.25,GlossyEnvironmentReflection(reflect(-eye,n),i.w,.29,1,GetNormalizedScreenSpaceUV(i.clip)))*(.018+.12*fres);
@@ -109,7 +128,6 @@ Shader "Apex/Marina District" {
                     float suite=step(.30,MarinaHash(float2(floor(id.x/5)+seed,97)));
                     float active=saturate((club+topClub)*suite)*(workshop?.32:1);
                     float3 rgb=lerp(i.district.rgb,i.accent,.72*topClub);
-                    float roomValue=dot(room,float3(.22,.61,.17));
                     float3 installed=interior*(.40+rgb*.51)+rgb*(.046+.40*sqrt(saturate(roomValue)));
                     float3 pane=glassTint+lerp(interior*occupied,installed,active);
                     float3 ink=MarinaLinear(i.ink.rgb);

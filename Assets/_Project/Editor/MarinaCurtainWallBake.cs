@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 namespace Apex.Editor {
 internal static class MarinaCurtainWallBake {
-    static readonly string[] Districts={
+    internal static readonly string[] Districts={
         "Raffles Boulevard hotels","Marina Square arcades","City Hall blocks",
         "Financial district skyline","North city skyline"
     };

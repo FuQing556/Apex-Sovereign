@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace Apex {
     [DefaultExecutionOrder(50), RequireComponent(typeof(RaceCar))]
@@ -8,11 +10,11 @@ namespace Apex {
         [Min(.1f)] public float fullPlumeMetresPerSecond = 14;
         [Min(0)] public float particlesPerSecond = 42;
         public Color rubberColour = new Color(.83f,.85f,.87f,.46f);
-        public Color dustColour = new Color(.54f,.46f,.29f,.32f);
+        public Color dustColour = new Color(.71f,.62f,.46f,.48f);
 
         RaceCar car;
         ParticleSystem smoke;
-        const float MaxLifetime=1.55f;
+        const float MaxLifetime=1.8f;
         // Limit both particle density along the road and the total work for a stationary burnout.
         const float MaxRateMultiplier=2.4f;
         const float DenseSpacing=.36f;
@@ -43,14 +45,25 @@ namespace Apex {
             var emission=smoke.emission; emission.enabled=false;
             var shape=smoke.shape; shape.enabled=false;
             var size=smoke.sizeOverLifetime; size.enabled=true;
-            size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.EaseInOut(0,.24f,1,1.8f));
+            size.size=new ParticleSystem.MinMaxCurve(1,new AnimationCurve(
+                new Keyframe(0,.54f),new Keyframe(.34f,1.18f),new Keyframe(1,2.24f)));
             var fade=smoke.colorOverLifetime;fade.enabled=true;
             var gradient=new Gradient();
             gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(Color.white,1)},
-                new[]{new GradientAlphaKey(.3f,0),new GradientAlphaKey(1,.11f),new GradientAlphaKey(0,1)});
+                new[]{new GradientAlphaKey(.10f,0),new GradientAlphaKey(.96f,.12f),new GradientAlphaKey(.53f,.52f),new GradientAlphaKey(0,1)});
             fade.color=gradient;
             var renderer=smoke.GetComponent<ParticleSystemRenderer>();
             renderer.sharedMaterial=plume;renderer.sortMode=ParticleSystemSortMode.Distance;
+            // Place the visible cloud above its contact while keeping its world-space
+            // particle origin on the tyre trace on banked roads and on replica cars.
+            renderer.pivot=new Vector3(0,.15f,0);
+            renderer.SetActiveVertexStreams(new List<ParticleSystemVertexStream>{
+                ParticleSystemVertexStream.Position,ParticleSystemVertexStream.Color,ParticleSystemVertexStream.UV,
+                ParticleSystemVertexStream.AgePercent,ParticleSystemVertexStream.StableRandomX});
+            var pipeline=UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            var properties=new MaterialPropertyBlock();
+            properties.SetFloat("_SoftIntersection",pipeline && pipeline.supportsCameraDepthTexture?1:0);
+            renderer.SetPropertyBlock(properties);
             smoke.Play();
         }
 
@@ -58,6 +71,12 @@ namespace Apex {
 
         void EmitContacts(float dt) {
             if(!smoke || dt<=0)return;
+            // Unity retains the native emitter during a Play-mode script reload,
+            // but drops the managed per-wheel interpolation history.
+            if(trails==null || trails.Length!=car.wheels.Length){
+                trails=new Trail[car.wheels.Length];
+                smoke.Clear();
+            }
             bool discontinuity=resetGeneration!=car.ResetGeneration || dt>.16f;
             resetGeneration=car.ResetGeneration;
             // Dropped frames, off-track resets and snapshot jumps must not draw a trail across the map.
@@ -86,17 +105,25 @@ namespace Apex {
                 Color colour=grass?dustColour:rubberColour;
                 // More, softer billboards preserve density when the car covers a long distance per frame.
                 colour.a*=Mathf.Lerp(.27f,1f,budget>0?timeBudget/budget:0);
-                var drift=velocity*.10f+normal*(.6f+.65f*trail.amount);
+                var outward=car.transform.right*(i%2==0?-1:1);
+                var across=Vector3.ProjectOnPlane(outward,normal).normalized;
                 for(int j=0;j<count;j++){
                     float fraction=(j+1-trail.carry)/budget;
                     float age=(1-fraction)*dt;
                     trail.sequence++;
                     float variation=(trail.sequence*73u%101u)/100f;
+                    float curl=(trail.sequence*47u%89u)/88f;
+                    // Each parcel starts in the wheel wake. Road dust spreads low, while hot
+                    // rubber smoke rises and folds across the wake as the tyres move on.
+                    float lift=grass?.28f+.49f*curl:.44f+(.64f+.61f*curl)*trail.amount;
+                    float splay=(grass?.62f:1.05f)*Mathf.Lerp(.2f,1.55f,curl)*Mathf.Clamp01(speed/11f);
+                    var drift=velocity*(.045f+.065f*variation)+normal*lift+across*splay;
+                    float startSize=(grass?1.02f:1.06f)+trail.amount*(grass?.58f:1.12f);
                     var p=new ParticleSystem.EmitParams {
                         position=Vector3.Lerp(trail.origin,origin,fraction)+drift*age,
-                        velocity=drift,startSize=(.62f+.75f*trail.amount)*Mathf.Lerp(.87f,1.13f,variation),
-                        startLifetime=Mathf.Lerp(.8f,MaxLifetime,trail.amount)-age,
-                        rotation=trail.sequence*137u%360u,startColor=colour
+                        velocity=drift,startSize=startSize*Mathf.Lerp(.84f,1.16f,variation),
+                        startLifetime=Mathf.Lerp(grass?.74f:.92f,grass?1.31f:MaxLifetime,trail.amount)*Mathf.Lerp(.90f,1f,curl)-age,
+                        startColor=colour
                     };
                     smoke.Emit(p,1);
                 }

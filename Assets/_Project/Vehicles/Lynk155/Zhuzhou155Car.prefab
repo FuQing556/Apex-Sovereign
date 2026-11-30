@@ -439,7 +439,7 @@ MonoBehaviour:
   fullPlumeMetresPerSecond: 14
   particlesPerSecond: 42
   rubberColour: {r: 0.83, g: 0.85, b: 0.87, a: 0.46}
-  dustColour: {r: 0.54, g: 0.46, b: 0.29, a: 0.32}
+  dustColour: {r: 0.71, g: 0.62, b: 0.46, a: 0.48}
 --- !u!1001 &2273379863052085320
 PrefabInstance:
   m_ObjectHideFlags: 0

@@ -9,6 +9,8 @@ Shader "Apex/Marina Night" {
         [HideInInspector] _LandingLight ("Ferry landing light", Vector)=(0,0,0,0)
         [HideInInspector] _ChannelLightA ("Inner channel light", Vector)=(0,0,0,0)
         [HideInInspector] _ChannelLightB ("Outer channel light", Vector)=(0,0,0,0)
+        [HideInInspector] _InnerBuoyTiming ("Inner buoy period phase duration", Vector)=(3,.4,.65,0)
+        [HideInInspector] _OuterBuoyTiming ("Outer buoy period phase duration", Vector)=(4,1.9,.7,0)
         [HideInInspector] _WheelLights ("Observation wheel", Vector)=(0,0,0,0)
         [HideInInspector] _BlueDome ("West concert hall eaves", Vector)=(0,0,0,0)
         [HideInInspector] _RoseDome ("East concert hall eaves", Vector)=(0,0,0,0)
@@ -29,6 +31,7 @@ Shader "Apex/Marina Night" {
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "MarinaLighting.hlsl"
             #include "MarinaMediaReflection.hlsl"
+            #include "MarinaSignalPulse.hlsl"
             TEXTURE2D(_Artwork); SAMPLER(sampler_Artwork);
             TEXTURE2D(_Aggregate); SAMPLER(sampler_Aggregate);
             TEXTURE2D(_WearSurvey); SAMPLER(sampler_WearSurvey);
@@ -38,6 +41,7 @@ Shader "Apex/Marina Night" {
             float _Surface;
             float4 _MediaSources_TexelSize;
             float4 _LandingLight,_ChannelLightA,_ChannelLightB;
+            float4 _InnerBuoyTiming,_OuterBuoyTiming;
             float4 _WheelLights,_BlueDome,_RoseDome;
             CBUFFER_END
             float4 _MarinaYachtWakeA,_MarinaYachtWakeB;
@@ -184,8 +188,8 @@ Shader "Apex/Marina Night" {
                     col=lerp(body,reflected,fres);
                     col+=float3(.26,.41,.57)*pow(saturate(dot(refl,normalize(float3(-.50,.32,-.70)))),100);
                     col+=float3(1,.55,.19)*HarbourGlint(_LandingLight,p,eye,wn)
-                        +float3(.06,.88,.81)*HarbourGlint(_ChannelLightA,p,eye,wn)
-                        +float3(1,.12,.18)*HarbourGlint(_ChannelLightB,p,eye,wn);
+                        +float3(.025,.92,.13)*MarinaBuoyPulse(_Time.y,_InnerBuoyTiming.xyz)*HarbourGlint(_ChannelLightA,p,eye,wn)
+                        +float3(1,.035,.018)*MarinaBuoyPulse(_Time.y,_OuterBuoyTiming.xyz)*HarbourGlint(_ChannelLightB,p,eye,wn);
                     col+=fres*(float3(.036,.41,.81)*WaterfrontReflection(_WheelLights,p,refl,39,63)
                         +float3(.03,.52,.91)*WaterfrontReflection(_BlueDome,p,refl,19,5)
                         +float3(.88,.046,.32)*WaterfrontReflection(_RoseDome,p,refl,19,5));
