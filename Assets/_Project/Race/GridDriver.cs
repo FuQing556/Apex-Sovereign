@@ -15,13 +15,14 @@ public sealed class GridDriver:IDriver {
     int passSide;
     public bool Drifting=>slideSign!=0;
     public GridEntry Pursuing{get;private set;}
-    public GridDriver(GridRace race,GridEntry self){
+    public GridDriver(GridRace race,GridEntry self):this(race,self,self.role){}
+    internal GridDriver(GridRace race,GridEntry self,GridRole drivingRole){
         this.race=race;this.self=self;tune=race.tune;
         launchLane=race.course.HasStartingBoxes?race.route.Offset(self.car.Chassis.position,self.station):
             (self.slot-1.5f)*tune.slotSpacing;
         if(race.course.HasStartingBoxes)lane=launchLane;
         bool touring=self.car.spec.gridDrivingProfile==GridDrivingProfile.Lynk155;
-        switch(self.role){
+        switch(drivingRole){
             case GridRole.Hunter: style=touring?Style.FrontHunter:Style.RearHunter;break;
             case GridRole.Drift: style=touring?Style.FrontDrift:Style.RearDrift;break;
             default: style=touring?Style.FrontLine:Style.RearLine;break;

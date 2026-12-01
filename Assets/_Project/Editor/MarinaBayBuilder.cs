@@ -265,6 +265,7 @@ public static class MarinaBayBuilder {
             new MarinaCityDistricts(map,river,course.transform,Folder,MaterialAt("City district architecture","Apex/Marina District")).Build();
             MarinaPalmBake.Install(course.transform);
             BakeRoadPaint(course);
+            MarinaCornerGuides.Install(course);
             MarinaRainBake.Bake(course);
             if(!EditorSceneManager.SaveScene(scene,ScenePath))throw new InvalidOperationException("Could not save Marina Bay.");
         }finally{SceneManager.SetActiveScene(original);EditorSceneManager.CloseScene(scene,true);}

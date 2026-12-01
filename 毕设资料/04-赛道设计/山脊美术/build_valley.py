@@ -6,6 +6,9 @@ import numpy as np
 from mathutils import Vector
 root=Path(__file__).resolve().parents[3]
 out=root/"Assets/_Project/Tracks/RidgeArt";out.mkdir(exist_ok=True)
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from south_crest import Saddle, valley_floor
+saddle=Saddle(out.parent)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene;rng=random.Random(31)
 src=(root/"Assets/_Project/Tracks/Ridge.asset").read_text(encoding="utf8")
@@ -44,6 +47,7 @@ def ground(x,y):
     hills=(5+3*sin(x*.036+y*.011)+2*cos(y*.048)+3*sin(x*.017-y*.04))
     peaks=max(0,outer-270)*(.33+.13*sin(x*.008+y*.01)+.10*cos(y*.013)+.075*sin(x*.021-y*.012))
     h=.1+smooth(20,65,r)*(hills+peaks)
+    h=valley_floor(x,y,h,r,smooth)
     d=abs(x-river(y))
     if -350<y<335:h=1.10+(h-1.10)*smooth(2.7,16,d)
     if -72<x<-14 and -44<y<75:h=.72+(h-.72)*smooth(0,10,max(-61-x,x+21,-32-y,y-58))
@@ -65,6 +69,7 @@ def tree(x,y,h):
     z=ground(x,y)-.20;sector=f"Forest {math.floor(x/90)} {math.floor(y/90)}"
     broad=rng.random()<.24;width=h*(.34 if broad else .238)*rng.uniform(.81,1.25)
     phase=rng.random()*pi
+    if saddle.blocks_view(x,y,z,h,width):return
     for k in range(3):
         ang=phase+pi*k/3;dx=cos(ang)*width;dy=sin(ang)*width
         quad(sector,"Birch canopy" if broad else "Cedar boughs",(x-dx,y-dy,z),(x+dx,y+dy,z),(x+dx,y+dy,z+h),(x-dx,y-dy,z+h))
@@ -138,9 +143,9 @@ for j in range(12):
 for x,y in [(-38,-17),(-38,8),(-38,25)]:
     for z in [.97,1.24,1.51]:
         pole("Service tyre stacks","Pit charcoal",(x,y,z-.11),(x,y,z+.11),.37,20)
-sys.path.insert(0,str(Path(__file__).resolve().parent))
 from pass_landmarks import build_pass_landmarks
 build_pass_landmarks(path,ground,river,add,pole)
+saddle.build(add,pole)
 assembly=collections.defaultdict(list)
 for (sector,mat),geom in buckets.items():assembly[sector].append((mat,geom))
 for name,items in assembly.items():
