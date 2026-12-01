@@ -42,6 +42,8 @@ Shader "Apex/Marina Night" {
             TEXTURE2D(_Artwork); SAMPLER(sampler_Artwork);
             TEXTURE2D(_Aggregate); SAMPLER(sampler_Aggregate);
             TEXTURE2D(_WearSurvey); SAMPLER(sampler_WearSurvey);
+            TEXTURE2D(_MarinaPuddleMap);
+            float4 _MarinaPuddleUV,_MarinaPuddleLevel,_MarinaPuddleProfile;
             TEXTURE2D(_ChannelSignals);
             TEXTURE2D(_MediaSources);
             TEXTURE2D(_AsphaltRelief); SAMPLER(sampler_AsphaltRelief);
@@ -55,6 +57,17 @@ Shader "Apex/Marina Night" {
             CBUFFER_END
             float4 _MarinaYachtWakeA,_MarinaYachtWakeB;
             float4 _MarinaLinerWake,_MarinaCargoWake;
+            float StandingWater(float3 world) {
+                float2 uv=(world.xz-_MarinaPuddleUV.xy)*_MarinaPuddleUV.zw;
+                float2 border=_MarinaPuddleLevel.yz;
+                if(any(uv<border) || any(uv>=1-border))return 0;
+                // The rain atlas also contains roof/road altitude. Interpolating
+                // all three channels together matches a tyre's ground sample.
+                float3 cell=SAMPLE_TEXTURE2D_LOD(_MarinaPuddleMap,sampler_LinearClamp,uv,0).rgb;
+                float height=_MarinaPuddleLevel.x+dot(cell.rg,float2(255,255.0/256.0));
+                float pool=smoothstep(_MarinaPuddleProfile.x,_MarinaPuddleProfile.y,cell.b);
+                return pool*(1-smoothstep(_MarinaPuddleProfile.z,_MarinaPuddleProfile.w,abs(world.y-height)));
+            }
             float HarbourGlint(float4 source,float3 waterPosition,float3 eye,float3 normal) {
                 float3 delta=source.xyz-waterPosition;
                 float d2=max(dot(delta,delta),.04);
@@ -194,6 +207,12 @@ Shader "Apex/Marina Night" {
                     wet=saturate(wet+_MarinaRainAmount*(.11+.31*catchment)*(1-.44*exposed));
                     float damp=saturate(wet*1.32);
                     float waterFilm=smoothstep(.42,.82,wet+.22*(.5-exposed));
+                    if(_MarinaRainAmount>0 && _MarinaPuddleUV.z>0){
+                        // Damp chippings retain their sheen; a pool fills the
+                        // valleys between them and resolves a coherent reflection.
+                        float pool=StandingWater(p);
+                        waterFilm=lerp(waterFilm,lerp(waterFilm*.42,1,pool),_MarinaRainAmount);
+                    }
                     float3 spill=MarinaSpill(xy);
                     float3 coarse=float3(.020,.023,.027)+chippings*float3(.83,.86,.89);
                     float3 fresh=float3(.013,.016,.019)+chippings*.47;

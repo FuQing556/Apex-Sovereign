@@ -67,7 +67,7 @@ public static class MarinaNightLightingBake {
         sky.SetTexture("_CloudDecks",Source(folder+"/Harbour cloud decks.png"));EditorUtility.SetDirty(sky);
         var floods=course.GetComponent<MarinaFloodlights>();
         InstallPromenadeLights(course,district,city,fronts.emitters,floods.fixtures);
-        MarinaAtmosphereBake.Install(course,floods,district,city,folder);
+        MarinaAtmosphereBake.Install(course,district,city,folder);
         MarinaLandmarkLighting.AddGroundSources(course,fronts.emitters);
         floods.signs=fronts.emitters.ToArray();floods.roadSurface=asphalt;BakeField(floods);floods.BindLighting();
         EditorUtility.SetDirty(floods);

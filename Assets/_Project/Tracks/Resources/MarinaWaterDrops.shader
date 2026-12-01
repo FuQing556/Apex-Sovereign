@@ -58,6 +58,12 @@ Shader "Apex/Marina Water Drops" {
                     float beads=smoothstep(.60,.83,drops);
                     glint=tornLip*smoothstep(.42,.74,drops)+beads*.57;
                     alpha=edge*lengthFade*(clearWater+glint*(.73+.21*i.impact.x));
+                    // The torn end of the lifted sheet atomizes. Fade this diffuse
+                    // part to zero at every mesh edge so a passing puddle never
+                    // leaves a rectangular veil behind the car.
+                    float tail=smoothstep(.28,.60,trail)*(1-smoothstep(.67,1,trail));
+                    float cloud=tail*saturate(1-x*x)*smoothstep(.15,.78,n*.65+flow*.35);
+                    alpha+=(1-alpha)*cloud*lerp(.12,.29,i.impact.x);
                     if(_RainSoftDepth>.5){
                         clip(alpha*i.color.a-.002);
                         float depth=SampleSceneDepth(GetNormalizedScreenSpaceUV(i.clip));

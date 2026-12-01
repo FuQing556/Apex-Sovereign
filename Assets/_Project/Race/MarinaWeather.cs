@@ -56,7 +56,7 @@ public sealed class MarinaWeather : MonoBehaviour {
             var mat=renderer.sharedMaterial;
             if(!mat || !mat.HasProperty("_Length"))continue;
             float half=mat.GetFloat("_Length")*.5f;
-            if(half<40)continue; // Fixed street lamps also use this optical material.
+            if(half<40)continue; // Only the long-throw projectors sweep across the harbour.
             showLights.Add(new Searchlight{beam=beam,lens=beam.position-beam.up*half,rest=beam.rotation,halfLength=half});
         }
     }

@@ -23,6 +23,10 @@ public sealed class MarinaRainEffects : MonoBehaviour {
     readonly RaycastHit[] hits=new RaycastHit[12];
     readonly TyreTrail[] tyreTrails=new TyreTrail[16];
     static readonly int[] LampIds={Shader.PropertyToID("_RainLampA"),Shader.PropertyToID("_RainLampB"),Shader.PropertyToID("_RainLampC")};
+    static readonly int PuddleMap=Shader.PropertyToID("_MarinaPuddleMap");
+    static readonly int PuddleUV=Shader.PropertyToID("_MarinaPuddleUV");
+    static readonly int PuddleLevel=Shader.PropertyToID("_MarinaPuddleLevel");
+    static readonly int PuddleProfile=Shader.PropertyToID("_MarinaPuddleProfile");
     readonly System.Random random=new System.Random(7919);
 
     Transform volume;
@@ -80,7 +84,15 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         enabled=true;
     }
 
+    void OnEnable(){
+        if(shelter)SetMapRegion(shelter);
+    }
+
     void OnDisable(){
+        if(shelter && Shader.GetGlobalTexture(PuddleMap)==shelter){
+            Shader.SetGlobalTexture(PuddleMap,Texture2D.blackTexture);
+            Shader.SetGlobalVector(PuddleUV,Vector4.zero);
+        }
         if(volume)volume.gameObject.SetActive(false);
         validGrid=validView=false;
         splashCarry=0;
@@ -182,7 +194,12 @@ public sealed class MarinaRainEffects : MonoBehaviour {
     }
 
     void SetMapRegion(Texture2D map){
-        rain.SetVector("_RainShelterUV",new Vector4(groundOrigin.x,groundOrigin.y,1/(groundCell*map.width),1/(groundCell*map.height)));
+        var uv=new Vector4(groundOrigin.x,groundOrigin.y,1/(groundCell*map.width),1/(groundCell*map.height));
+        rain.SetVector("_RainShelterUV",uv);
+        Shader.SetGlobalVector(PuddleUV,uv);
+        Shader.SetGlobalVector(PuddleLevel,new Vector4(roadY-16,.5f/map.width,.5f/map.height,0));
+        Shader.SetGlobalVector(PuddleProfile,MarinaRainMap.PuddleProfile);
+        Shader.SetGlobalTexture(PuddleMap,map);
     }
 
     void UpdateShelter(Vector3 position){
@@ -287,19 +304,21 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         }
     }
 
-    float FilmAt(Color32 cell,float y){
-        // Roofs intercept fresh rain; tyres can still carry water underneath.
-        if(cell.b==0 && roadY-16+cell.r+cell.g/256f>y+1.3f)return .22f;
-        return Mathf.Lerp(.58f,1,cell.b/255f);
-    }
     float WaterFilm(Vector3 point,NativeArray<Color32> ground,int width,int height){
+        // Same cell centres, linear sample and profile as StandingWater in MarinaNight.
         float u=(point.x-groundOrigin.x)/groundCell-.5f,v=(point.z-groundOrigin.y)/groundCell-.5f;
         int x=Mathf.FloorToInt(u),z=Mathf.FloorToInt(v);
-        if(x<0 || z<0 || x>=width-1 || z>=height-1)return .60f;
+        if(x<0 || z<0 || x>=width-1 || z>=height-1)return 0;
         int i=z*width+x;u-=x;v-=z;
-        float a=Mathf.Lerp(FilmAt(ground[i],point.y),FilmAt(ground[i+1],point.y),u);
-        float b=Mathf.Lerp(FilmAt(ground[i+width],point.y),FilmAt(ground[i+width+1],point.y),u);
-        return Mathf.Lerp(a,b,v);
+        var a=ground[i];var b=ground[i+1];var c=ground[i+width];var d=ground[i+width+1];
+        float basin=Mathf.Lerp(Mathf.Lerp(a.b,b.b,u),Mathf.Lerp(c.b,d.b,u),v)/255f;
+        var profile=MarinaRainMap.PuddleProfile;
+        if(basin<=profile.x)return 0;
+        float h0=Mathf.Lerp(a.r+a.g/256f,b.r+b.g/256f,u);
+        float h1=Mathf.Lerp(c.r+c.g/256f,d.r+d.g/256f,u);
+        float heightError=Mathf.Abs(point.y-(roadY-16+Mathf.Lerp(h0,h1,v)));
+        return Mathf.SmoothStep(0,1,Mathf.InverseLerp(profile.x,profile.y,basin))
+              *(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(profile.z,profile.w,heightError)));
     }
 
     void WheelSpray(RaceCar car,int slot,float dt,Vector3 observer,NativeArray<Color32> ground){
@@ -324,15 +343,16 @@ public sealed class MarinaRainEffects : MonoBehaviour {
             }
             if(speed<2.5f){trail.last=point;continue;}
             float rolling=Mathf.SmoothStep(0,1,Mathf.InverseLerp(2.5f,24,speed));
-            float film=WaterFilm(point,ground,mapWidth,mapHeight);
             float scrub=Mathf.InverseLerp(1.5f,11,contact.slip);
             float load=Mathf.Clamp01(contact.load/staticWheelLoad-.62f);
             // These signals are present at remote and simulated wheels alike.
             // Hard braking transfers load to the fronts; a sliding rear can
             // still throw water independently without a front-axle assumption.
             float burst=Mathf.Clamp01(scrub*.80f+load*(car.BrakeLampsOn?.76f:.24f));
-            float wet=amount*rolling*film;
-            float rate=emission*Mathf.Clamp01(wet*(1+.46f*burst));
+            // Schedule candidate contacts along the swept path. Sampling the
+            // end of the frame and reusing it back along the path sprays dry
+            // pavement on entry, and misses the back of a puddle on exit.
+            float rate=emission*Mathf.Clamp01(amount*rolling*(1+.46f*burst));
             float budget=dt*rate;
             float total=trail.carry+budget;int count=Mathf.FloorToInt(total);
             if(count==0){trail.carry=total;trail.last=point;continue;}
@@ -340,16 +360,20 @@ public sealed class MarinaRainEffects : MonoBehaviour {
             float spacing=speed/Mathf.Max(rate,7);
             float length=Mathf.Clamp(1.48f*spacing,.66f,1.65f);
             var heading=velocity/speed;
-            float splay=.26f+.44f*burst+.18f*film;
-            var travel=Quaternion.LookRotation(heading-outward*splay,normal);
             for(int j=0;j<count;j++){
                 float fraction=(j+1-trail.carry)/budget;
+                var footprint=Vector3.Lerp(trail.last,point,fraction);
+                float film=WaterFilm(footprint,ground,mapWidth,mapHeight);
+                if(film<=0 || (film<1 && Range(0,1)>film))continue;
+                float wet=amount*rolling*film;
+                float splay=.26f+.44f*burst+.18f*film;
+                var travel=Quaternion.LookRotation(heading-outward*splay,normal);
                 var wakeVelocity=velocity*Range(.10f,.18f)+outward*Range(1.8f,3.4f)*wet*(1+.65f*burst)
                                  +normal*Range(.28f,1.10f)*wet;
                 float age=(1-fraction)*dt;
                 var ribbon=travel*Quaternion.Euler(0,Range(-6,6),0);
                 var e=new ParticleSystem.EmitParams{
-                    position=Vector3.Lerp(trail.last,point,fraction)+normal*.064f+outward*.11f+wakeVelocity*age,
+                    position=footprint+normal*.064f+outward*.11f+wakeVelocity*age,
                     velocity=wakeVelocity,startLifetime=Range(.18f,.28f)-age,
                     startSize3D=new Vector3(Range(.59f,.88f)*(1+.42f*burst),(.26f+.40f*wet+.28f*burst)*Range(.85f,1.13f),length*Range(.86f,1.12f)),
                     rotation3D=ribbon.eulerAngles,startColor=new Color(burst,Range(0,1),1,Range(.43f,.62f)*wet)};

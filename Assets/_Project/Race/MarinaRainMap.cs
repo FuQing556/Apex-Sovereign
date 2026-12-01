@@ -5,6 +5,10 @@ namespace Apex {
 // A constant world-space grid shared by the offline survey and the rainfall renderer.
 public static class MarinaRainMap {
     public const float Cell=1.5f;
+    // B records catchment, including damp but freely draining road. Only the
+    // upper band holds standing water. The asphalt shader receives this same
+    // profile; ZW reject a surface on another level (bridge or shelter).
+    internal static readonly Vector4 PuddleProfile=new(180f/255f,244f/255f,.30f,.65f);
     public static RectInt SurveyBounds(Vector3[] line){
         var bounds=new Bounds(line[0],Vector3.zero);
         foreach(var p in line)bounds.Encapsulate(p);

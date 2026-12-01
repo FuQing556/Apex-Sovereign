@@ -55,20 +55,11 @@ internal static class MarinaAtmosphereBake {
             steel.Box(top,1.35f,.65f,12.4f,0x5d6571,along);
         }
     }
-    public static void Install(Circuit course,MarinaFloodlights floods,Transform district,Material city,string folder){
+    public static void Install(Circuit course,Transform district,Material city,string folder){
         var parent=new GameObject("Marine air and festival searchlights").transform;
         parent.SetParent(district,false);
         course.GetComponentInChildren<Camera>().GetUniversalAdditionalCameraData().requiresDepthTexture=true;
         var cube=Resources.GetBuiltinResource<Mesh>("Cube.fbx");
-        var cool=Air("Cool floodlight mist",new Vector3(.011f,.019f,.031f),13,.22f);
-        var warm=Air("Warm floodlight mist",new Vector3(.027f,.020f,.016f),13,.22f);
-        // Select separated banks of the existing three-head circuit floods.
-        // Their lenses are horizontal and the haze ends above the pavement.
-        for(int i=0;i<floods.fixtures.Length;i++){
-            int cycle=i%14;
-            if(cycle!=0 && cycle!=2 && cycle!=7 && cycle!=10)continue;
-            Column(parent,cube,floods.fixtures[i],Vector3.down,13,4.7f,i%9<3?warm:cool);
-        }
         var cyan=Air("Blue harbour searchlight",new Vector3(.0048f,.017f,.039f),104,.065f);
         var rose=Air("Rose harbour searchlight",new Vector3(.037f,.0048f,.022f),104,.065f);
         var fixtures=new MarinaGeometry();
@@ -92,7 +83,7 @@ internal static class MarinaAtmosphereBake {
         }
         FarQuayBeacons(map,river,parent,cube,fixtures);
         fixtures.Save(folder,"Ferry landing festival projectors",parent,city);
-        Debug.Log($"Marina atmosphere: {parent.childCount-7} street mist volumes, two pontoon and four outer quay searchlights.");
+        Debug.Log("Marina atmosphere: two pontoon and four outer quay searchlights.");
     }
 }
 }
