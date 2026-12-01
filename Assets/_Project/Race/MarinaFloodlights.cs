@@ -32,7 +32,11 @@ public sealed class MarinaFloodlights : MonoBehaviour {
         Shader.SetGlobalTexture("_MarinaLacquerArtwork",images?images:Texture2D.blackTexture);
     }
 
-    void OnEnable() => BindLighting();
+    void OnEnable() {
+        BindLighting();
+        if(Application.isPlaying && !TryGetComponent<MarinaWeather>(out _))
+            gameObject.AddComponent<MarinaWeather>();
+    }
 
     void Start() {
         if (!Application.isPlaying || fixtures == null || fixtures.Length < nearby.Length) return;

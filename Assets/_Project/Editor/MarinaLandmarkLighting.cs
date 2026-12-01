@@ -13,6 +13,7 @@ internal sealed class MarinaLandmarkLighting {
     const string BridgeLights="Anderson festival lighting";
     internal static readonly Color Blue=new Color32(52,192,255,255),Pink=new Color32(255,67,157,255);
     readonly List<Vector3> positions=new(),tangents=new();
+    internal int VertexCount=>positions.Count;
     readonly List<Vector2> widths=new(),styles=new();
     readonly List<Color32> colors=new();
     readonly List<int> indices=new();
@@ -40,9 +41,9 @@ internal sealed class MarinaLandmarkLighting {
         Run(1,t=>Vector3.Lerp(a,b,t),t=>colour,radius,power);
     }
     internal void GroundFixture(Vector3 p,bool pink)=>uplights.Add((p,pink));
-    internal void Save(string folder,Transform parent,bool wheel)=>Save(folder,parent,wheel?WheelLights:ShellLights);
+    internal Mesh Save(string folder,Transform parent,bool wheel)=>Save(folder,parent,wheel?WheelLights:ShellLights);
     internal void SaveBridge(string folder,Transform parent)=>Save(folder,parent,BridgeLights);
-    void Save(string folder,Transform parent,string name){
+    Mesh Save(string folder,Transform parent,string name){
         string path=folder+"/"+name+".asset";
         var mesh=AssetDatabase.LoadAssetAtPath<Mesh>(path);
         bool fresh=!mesh;
@@ -51,16 +52,21 @@ internal sealed class MarinaLandmarkLighting {
         mesh.SetColors(colors);mesh.SetTriangles(indices,0);mesh.RecalculateBounds();
         var expanded=mesh.bounds;expanded.Expand(22);mesh.bounds=expanded;
         if(fresh)AssetDatabase.CreateAsset(mesh,path);else EditorUtility.SetDirty(mesh);
-        var go=new GameObject(name);go.transform.SetParent(parent,false);
-        go.AddComponent<MeshFilter>().sharedMesh=mesh;
-        var renderer=go.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial=MarinaBayBuilder.MaterialAt("Architectural light tubing","Apex/Marina Landmark Tubing");
+        bool wheel=name==WheelLights;
+        var node=wheel?parent.Find(name):null;
+        if(!node){node=new GameObject(name).transform;node.SetParent(parent,false);}
+        if(!node.TryGetComponent(out MeshFilter filter))filter=node.gameObject.AddComponent<MeshFilter>();
+        if(!node.TryGetComponent(out MeshRenderer renderer))renderer=node.gameObject.AddComponent<MeshRenderer>();
+        filter.sharedMesh=mesh;
+        renderer.sharedMaterial=MarinaBayBuilder.MaterialAt(wheel?"Flyer turning light tubing":"Architectural light tubing","Apex/Marina Landmark Tubing");
+        if(wheel)renderer.sharedMaterial.EnableKeyword("MARINA_FLYER");
         renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
         renderer.lightProbeUsage=LightProbeUsage.Off;renderer.reflectionProbeUsage=ReflectionProbeUsage.Off;
         foreach(var lamp in uplights){
             var anchor=new GameObject(lamp.pink?"Pink uplight":"Blue uplight").transform;
-            anchor.SetParent(go.transform,false);anchor.localPosition=lamp.position;
+            anchor.SetParent(node,false);anchor.localPosition=lamp.position;
         }
+        return mesh;
     }
     internal static void AddGroundSources(Circuit course,List<Vector4> emitters){
         foreach(string name in new[]{WheelLights,ShellLights,BridgeLights}){

@@ -6,6 +6,12 @@ using UnityEngine.UI;
 namespace Apex {
 public sealed partial class OnlineLobby {
     enum SettingsSection { Drive, Keys, Camera, Media }
+    Button marinaWeatherButton;
+    void CycleMarinaWeather(){
+        MarinaWeather.RainSelected=!MarinaWeather.RainSelected;
+        RefreshMarinaWeather();
+    }
+    void RefreshMarinaWeather()=>Caption(marinaWeatherButton,MarinaWeather.RainSelected?"滨海湾天气  ·  雨夜":"滨海湾天气  ·  晴夜");
     RectTransform bindingGroup,cameraGroup,keyDialog;
     Button bindingTab,cameraTab,confirmBinding,cancelBinding,restoreBindings;
     Button[] bindingButtons;

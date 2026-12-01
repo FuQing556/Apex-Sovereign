@@ -41,32 +41,97 @@ Shader "Apex/Marina District" {
                 DistrictColours(o.w.xz,v.ink.rgb,o.district,o.accent);
                 return o;
             }
-            float TenantLight(float2 group,float facade){
-                // Some whole storeys are closed. Within a floor the neighbouring
-                // bays belong to the same suite and switch on/off together.
-                float floorOpen=step(.22,MarinaHash(float2(group.y,facade+83)));
-                float suiteOpen=step(.37,MarinaHash(group+float2(facade,31)));
-                return floorOpen*suiteOpen;
-            }
-            float Occupancy(float2 bays,float2 fw,float facade){
-                float2 groupSize=float2(3.0,2.0);
-                float2 g=bays/groupSize-.5,base=floor(g);
-                float2 edge=min(.50,max(.012,fw/groupSize*.50));
-                float2 blend=smoothstep(.5-edge,.5+edge,frac(g));
-                float a=lerp(TenantLight(base,facade),TenantLight(base+float2(1,0),facade),blend.x);
-                float b=lerp(TenantLight(base+float2(0,1),facade),TenantLight(base+1,facade),blend.x);
-                return lerp(a,b,blend.y);
-            }
+
             float ClubLevel(float y,float base,float fw){
                 float aa=clamp(fw*.48,.012,1.0);
                 return smoothstep(base-aa,base+aa,y)-smoothstep(base+1-aa,base+1+aa,y);
             }
-            // Fraction of a screen pixel covered by a periodic light strip.
-            // Integrating before shading keeps a subpixel luminaire from sparkling.
-            float FixtureCoverage(float bay,float footprint,float start,float width){
-                float2 ends=bay+float2(-.5,.5)*footprint;
-                float2 areas=floor(ends)*width+clamp(frac(ends)-start,0,width);
-                return saturate((areas.y-areas.x)/footprint);
+
+            // Fraction of the pixel footprint covered by a lamp, curtain or mullion.
+            float Band(float x,float footprint,float centre,float width){
+                float2 ends=x+float2(-.5,.5)*footprint;
+                float2 overlap=clamp(ends-centre+width*.5,0,width);
+                return saturate((overlap.y-overlap.x)/footprint);
+            }
+
+            struct RoomView {
+                float2 hitUV; // Position on the visible wall, floor or ceiling, in bay units.
+                float depth;
+                float sideWall,ceiling,floor;
+            };
+            RoomView TraceRoom(float2 front,float2 ray,float2 footprint){
+                // Three perpendicular surfaces, all behind the front glass. Looking up
+                // exposes the ceiling; looking along the street exposes the side reveal.
+                float2 distanceToFace=(.5-sign(ray)*(front-.5))/max(abs(ray),.001);
+                RoomView v;
+                v.depth=min(1,min(distanceToFace.x,distanceToFace.y));
+                v.hitUV=saturate(front+ray*v.depth);
+                float blendWidth=clamp(max(footprint.x,footprint.y),.018,.28);
+                float side=1-smoothstep(1-blendWidth,1+blendWidth,min(distanceToFace.x,distanceToFace.y));
+                v.sideWall=side*(1-smoothstep(-blendWidth,blendWidth,distanceToFace.x-distanceToFace.y));
+                v.ceiling=(side-v.sideWall)*step(0,ray.y);
+                v.floor=side-v.sideWall-v.ceiling;
+                return v;
+            }
+
+            float3 OccupiedRoom(RoomView v,float2 id,float2 fw,float facade,float frontage,
+                                bool office,bool workshop,float3 lounge,float loungeLevel,float height){
+                // Apartments tend to lease single bays. Offices share tenants across
+                // several neighbouring bays, and suites stay on the same storey.
+                float floorPlan=MarinaHash(float2(id.y,facade+11));
+                float suiteWidth=office?2+floor(floorPlan*4):1+floor(floorPlan*1.95);
+                float suiteX=floor((id.x+floor(floorPlan*5))/suiteWidth);
+                float2 suite=float2(suiteX+facade*1.37,id.y);
+                float tenant=MarinaHash(suite+float2(47,13));
+                float circuit=MarinaHash(suite+float2(19,82));
+                float baySeed=MarinaHash(id+float2(facade+17,51));
+                float open=step(office?.16:.11,floorPlan)*step(office?.42:.46,tenant);
+                // Only a small subset of actual lighting circuits changes per minute.
+                // Each circuit has its own phase. Signs and safety lighting stay steady.
+                float cycle=116+123*circuit;
+                float clock=frac(_Time.y/cycle+circuit+.33*floorPlan);
+                float dimmer=smoothstep(.12,.12+1.4/cycle,clock)*(1-smoothstep(.61,.61+1.8/cycle,clock));
+                float level=lerp(1,dimmer,step(.80,circuit));
+                float occupancy=max(loungeLevel,open*level);
+                float roomGain=lerp(.50,1.80,circuit*circuit)*lerp(.83,1.12,baySeed);
+
+                float2 layout=float2(6,4);
+                float2 cell=floor(layout*float2(baySeed,MarinaHash(id+float2(31,facade-11))));
+                float2 picture=lerp(.065,.935,v.hitUV);
+                picture.x=lerp(picture.x,1-picture.x,step(.5,circuit));
+                float2 uv=(cell+picture)/layout;
+                float3 photo=SAMPLE_TEXTURE2D_GRAD(_OfficeWindows,sampler_OfficeWindows,uv,
+                    float2(fw.x,0)/layout,float2(0,fw.y)/layout).rgb;
+                #if defined(UNITY_COLORSPACE_GAMMA)
+                photo=SRGBToLinear(photo);
+                #endif
+                float value=dot(photo,float3(.2126,.7152,.0722));
+                float warmth=saturate(.51*frontage+.61*tenant+(office?-.22:.15));
+                float3 white=lerp(float3(.77,.9,1.07),float3(1.20,.82,.53),warmth);
+                float3 back=lerp(value.xxx,photo,.27)*white*1.85;
+                // An identifiable bright core with a local pool on the soffit. A lit
+                // suite may have a linear batten, a pendant, or only the lit back room.
+                float pendant=step(office?.80:.44,circuit);
+                float lampX=.32+.35*baySeed;
+                float lampWidth=lerp(.44,.14,pendant);
+                float sourceY=lerp(.81,.70,pendant);
+                float lamp=Band(v.hitUV.x,fw.x,lampX,lampWidth)*Band(v.hitUV.y,fw.y,sourceY,lerp(.033,.088,pendant));
+                float overhead=Band(v.hitUV.x,fw.x,lampX,lampWidth)*Band(v.depth,fw.y,.55,lerp(.084,.14,pendant));
+                float nearLamp=exp2(-8*abs(v.hitUV.x-lampX)-4*abs(v.depth-.55));
+                float3 walls=white*((.014+.11*v.depth)*v.sideWall+(.026+.23*nearLamp)*v.ceiling+
+                                    (.009+.035*v.depth)*v.floor);
+                float backFace=1-v.sideWall-v.ceiling-v.floor;
+                float3 interior=back*backFace+walls;
+                float fixture=(lamp*backFace+overhead*v.ceiling)*step(.18,baySeed)*smoothstep(6,13,height);
+                interior+=white*(fixture*lerp(1.10,2.60,circuit));
+                // Accent lighting is confined to a cove behind the glazing. The
+                // furnishings and the rest of the pane keep their own colour.
+                float cove=Band(v.hitUV.y,fw.y,.89,.049)*backFace;
+                interior+=lounge*loungeLevel*(.84*cove+.12*(v.ceiling+.45*v.sideWall)*nearLamp);
+                float resolved=1-smoothstep(.32,1.05,max(fw.x,fw.y));
+                float3 average=white*(office?.092:.076);
+                return lerp(average*.43,lerp(average,interior,resolved)*occupancy*roomGain,
+                            1-smoothstep(.80,1.75,max(fw.x,fw.y)))*(workshop?.55:1);
             }
             half4 Frag(Vary i):SV_Target {
                 float3 n=normalize(i.n),eye=GetWorldSpaceNormalizeViewDir(i.w);
@@ -84,64 +149,32 @@ Shader "Apex/Marina District" {
                     float2 fw=max(fwidth(bay),.002);
                     float2 extent=float2(glass?.49:.365,workshop?.17:glass?.47:.325);
                     float2 window=1-smoothstep(extent-fw*.55,extent+fw*.55,edge);
-                    float floorChange=MarinaHash(float2(id.y,seed));
+
                     float frontage=MarinaHash(float2(seed,23));
-                    float angle=dot(eye,side)/max(abs(dot(n,eye)),.36);
-                    float2 layout=float2(6,4);
                     float2 tile=frac(bay);
-                    float inside=smoothstep(.015,.10,min(tile.x,1-tile.x));
-                    float2 motion=float2(clamp(angle,-1.5,1.5)*.083,-eye.y*.078)*inside;
-                    float2 shift=float2(floor(6*floorChange),floor(4*frontage));
-                    float2 imageUV=(bay+shift+motion)/layout;
-                    float3 room=SAMPLE_TEXTURE2D_GRAD(_OfficeWindows,sampler_OfficeWindows,imageUV,ddx(bay)/layout,ddy(bay)/layout).rgb;
-                    #if defined(UNITY_COLORSPACE_GAMMA)
-                    room=SRGBToLinear(room);
-                    #endif
-                    float resolve=1-smoothstep(.24,1.00,max(fw.x,fw.y));
-                    float occupied=Occupancy(bay,fw,seed);
-                    float3 whiteBalance=lerp(float3(.80,.91,1.02),float3(1.09,.86,.68),frontage);
-                    // The atlas already contains pools of desk light. A closed
-                    // suite has no interior emission, regardless of its distance.
-                    float3 interior=room*whiteBalance*(.78+floorChange*.46);
-                    float roomValue=dot(room,float3(.22,.61,.17));
-                    if(!workshop){
-                        // Lift light already falling on desks and walls. Partitions
-                        // keep the black levels in the photograph. The ceiling lamp
-                        // sits behind the glazing and follows its existing parallax.
-                        float officeHeight=smoothstep(10,17,i.w.y);
-                        interior*=1+officeHeight*(.06+.28*smoothstep(.022,.18,roomValue));
-                        float fixtureX=FixtureCoverage(bay.x+motion.x,fw.x,.27,.46);
-                        float fixtureY=FixtureCoverage(bay.y+motion.y,fw.y,.71,.045);
-                        float fixture=fixtureX*fixtureY*officeHeight*lerp(.22,.74,floorChange);
-                        interior+=whiteBalance*fixture;
-                    }
-                    float fres=pow(1-saturate(abs(dot(n,eye))),3);
-                    float3 glassTint=(float3(.0027,.0054,.0093)+spill*(.002+.006*fres))*i.visibility;
-                    if(glass)glassTint+=min(1.25,GlossyEnvironmentReflection(reflect(-eye,n),i.w,.29,1,GetNormalizedScreenSpaceUV(i.clip)))*(.018+.12*fres);
-                    // One specific sky lounge, with a possible second tenant high
-                    // up. No repeating colour cycles, including on very tall towers.
-                    float finish=i.district.a;
+                    float sight=max(abs(dot(n,eye)),.16);
+                    float2 ray=-float2(dot(eye,side),eye.y)/sight;
+                    float suiteDepth=glass?.63:workshop?.32:.47;
+                    RoomView view=TraceRoom(tile,ray*suiteDepth,fw);
+
                     float first=2+floor(frontage*4.9);
-                    float upper=first+7+floor(finish*7.9);
+                    float upper=first+7+floor(i.district.a*7.9);
                     float club=ClubLevel(bay.y,first,fw.y)*step(.22,frontage);
-                    float topClub=ClubLevel(bay.y,upper,fw.y)*step(.48,finish);
-                    float suite=step(.30,MarinaHash(float2(floor(id.x/5)+seed,97)));
-                    float active=saturate((club+topClub)*suite)*(workshop?.32:1);
-                    float3 rgb=lerp(i.district.rgb,i.accent,.72*topClub);
-                    float3 installed=interior*(.40+rgb*.51)+rgb*(.046+.40*sqrt(saturate(roomValue)));
-                    float3 pane=glassTint+lerp(interior*occupied,installed,active);
+                    float topClub=ClubLevel(bay.y,upper,fw.y)*step(.48,i.district.a);
+                    float suite=step(.37,MarinaHash(float2(floor(id.x/5)+seed,97)));
+                    float active=saturate(club+topClub)*suite*(workshop?.32:1);
+                    float3 accent=lerp(i.district.rgb,i.accent,.72*topClub);
+                    float3 interior=OccupiedRoom(view,id,fw,seed,frontage,glass,workshop,accent,active,i.w.y);
+                    float fres=pow(1-saturate(abs(dot(n,eye))),3);
+                    float3 glassTint=(float3(.0034,.0061,.0104)+spill*(.003+.006*fres))*i.visibility;
+                    if(glass)glassTint+=min(1.25,GlossyEnvironmentReflection(reflect(-eye,n),i.w,.25,1,GetNormalizedScreenSpaceUV(i.clip)))*(.022+.15*fres);
+                    float resolve=1-smoothstep(.24,1.00,max(fw.x,fw.y));
                     float3 ink=MarinaLinear(i.ink.rgb);
                     float3 backing=float3(.011,.016,.023)+ink*.24;
                     stucco=backing*(orient*(zenith*.62+spill*.091)*i.visibility+ApexHeadlight(i.w,n)*.47);
-                    float cove=pow(1-frac(bay.y+.50),2);
-                    stucco+=rgb*.082*cove*active*i.visibility;
                     float coverage=lerp(extent.x*extent.y*4,window.x*window.y,resolve);
-                    col=lerp(stucco,pane,coverage);
-                    if(glass) {
-                        float2 floorLine=abs(frac(bay+float2(0,.50))-.50);
-                        float tram=1-smoothstep(.015,.04+fw.y,floorLine.y);
-                        col+=rgb*tram*resolve*(.34*active);
-                    }
+                    float mullion=Band(tile.x,fw.x,.5,.017)*(glass?.78:.44)*resolve;
+                    col=lerp(stucco,glassTint+interior*(1-.49*fres),coverage*(1-mullion));
                 }
                 col+=MarinaLinear(i.ink.rgb)*i.ink.a*1.25;
                 return MarinaOutput(col,i.w);

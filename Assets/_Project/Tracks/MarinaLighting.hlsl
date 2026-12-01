@@ -6,6 +6,7 @@ TEXTURE2D(_MarinaIrradiance); SAMPLER(sampler_MarinaIrradiance);
 TEXTURE2D(_MarinaLightPositions); SAMPLER(sampler_MarinaLightPositions);
 float4 _MarinaFieldUV;
 float _MarinaLampCount;
+float _MarinaRainAmount;
 float3 MarinaSpill(float2 world) {
     float2 uv=(world-_MarinaFieldUV.xy)*_MarinaFieldUV.zw;
     return SAMPLE_TEXTURE2D(_MarinaIrradiance,sampler_MarinaIrradiance,uv).rgb*2.0;
@@ -13,8 +14,8 @@ float3 MarinaSpill(float2 world) {
 float3 MarinaLinear(float3 c) { return SRGBToLinear(saturate(c)); }
 half4 MarinaOutput(float3 light,float3 w) {
     float distanceM=distance(w,_WorldSpaceCameraPos);
-    float haze=1-exp(-distanceM*.00067);
-    light=lerp(light,float3(.012,.020,.043),haze);
+    float haze=1-exp(-distanceM*(.00067+.00094*_MarinaRainAmount));
+    light=lerp(light,lerp(float3(.012,.020,.043),float3(.018,.026,.045),_MarinaRainAmount),haze);
     #if defined(UNITY_COLORSPACE_GAMMA)
         light=LinearToSRGB(max(light,0));
     #endif

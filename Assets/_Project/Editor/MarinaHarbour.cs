@@ -16,6 +16,7 @@ internal sealed class MarinaHarbour {
     readonly MarinaSignalLights signals=new();
     readonly MarinaSignalLights shipLights=new(),buoyLights=new();
     readonly List<Vector4> channelPoints=new();
+    readonly List<Vector3> buoyPositions=new();
     static readonly Color32 Port=new(255,9,5,255),Starboard=new(5,242,48,255),White=new(255,237,207,255),Amber=new(255,145,28,255);
     static readonly Vector4 InnerBuoy=new(3f,.4f,.94f,0),OuterBuoy=new(4f,1.9f,1.10f,0);
     const float BuoyLensHeight=5.95f,ReflectionReach=82f;
@@ -74,9 +75,10 @@ internal sealed class MarinaHarbour {
         return head+Vector3.up*.12f;
     }
     void Ship(string name,float x,float y,float angle,float length,bool liner,bool atAnchor=false){
-        var p=streets.At(x,y)+up*MarinaRiver.WaterY;var f=Quaternion.Euler(0,angle,0)*Vector3.forward;
+        // The shared transform carries the hull fittings, deck lighting and sector axes.
+        var p=Vector3.zero;var f=Vector3.forward;
         var r=Vector3.Cross(up,f);float w=liner?33:30,h=liner?8:9;
-        if(!WetFootprint(p,f,length+10,w+8))throw new System.InvalidOperationException(name+" crosses a quay");
+        var shipLights=new MarinaSignalLights();
         var g=new MarinaGeometry();Hull(g,p,f,length,w,h,liner?0x344761:0x354850);
         Vector3 P(float across,float above,float along)=>p+r*across+up*(h+above)+f*along;
         if(liner){
@@ -171,7 +173,20 @@ internal sealed class MarinaHarbour {
         }
         for(int side=-1;side<=1;side+=2)for(int k=-4;k<=4;k++)
             g.Box(P(side*w*.49f,.45f,k*length*.068f),.35f,.5f,.7f,0xffca80,f);
-        SaveGeometry(g,name);
+        var go=SaveGeometry(g,name);
+        go.GetComponent<MeshRenderer>().sharedMaterial=MarinaBayBuilder.MaterialAt("Harbour moving hulls","Apex/Marina Night",-1);
+        shipLights.Save(folder,name+" shipboard lights",go.transform);
+        if(!go.TryGetComponent(out MarinaHarbourVessel vessel))vessel=go.AddComponent<MarinaHarbourVessel>();
+        vessel.anchored=atAnchor;vessel.anchorHeading=angle;vessel.length=length;
+        vessel.lane=liner?0:1;vessel.initialPhase=liner?1.96f:1.96f-Mathf.PI;
+        vessel.centre=(atAnchor?streets.At(x,y):streets.At(1002,1105))+up*MarinaRiver.WaterY;
+        vessel.routeRadii=new Vector2(312,182)*streets.scale;
+        for(int step=0;step<192;step++){
+            vessel.PositionAt(MarinaHarbourVessel.Period*step/192f,out var position,out var heading);
+            if(!WetFootprint(position,heading,length+12,w+10))
+                throw new System.InvalidOperationException(name+" approaches a quay at route sample "+step);
+        }
+        vessel.Pose(0);
     }
     void Launch(MarinaGeometry g,Vector3 p,Vector3 f,float length,bool sail,int paint){
         var r=Vector3.Cross(up,f);float beam=length*(sail?.27f:.33f);
@@ -264,6 +279,7 @@ internal sealed class MarinaHarbour {
         g.Beam(p+up*4.65f,p+up*5.64f,.22f,0x596365,8);
         g.Beam(p+up*5.60f,p+up*5.76f,.46f,0x414b47,8);
         var lamp=p+up*BuoyLensHeight;
+        buoyPositions.Add(lamp);
         var timing=port?OuterBuoy:InnerBuoy;
         buoyLights.Add(lamp,port?Port:Starboard,.35f,period:timing.x,phase:timing.y+phase,duration:timing.z,prominence:1.22f);
         if(extra)channelPoints.Add(new Vector4(lamp.x,lamp.y,lamp.z,(port?-1:1)*(1+phase)));
@@ -322,12 +338,29 @@ internal sealed class MarinaHarbour {
         var bank=river.Bank(streets.At(planX,0).x,false,out var tangent);
         var outboard=Vector3.Cross(up,tangent);
         var centre=bank+outboard*offshore+up*MarinaRiver.WaterY;
-        var along=tangent*(channel==0?16:26);var across=outboard*(channel==0?8:12);
-        for(int k=0;k<24;k++){
-            float a=k*Mathf.PI/12,s=Mathf.Sin(a),c=Mathf.Cos(a);
-            if(!WetFootprint(centre+along*c+across*s,(-along*s+across*c).normalized,length+3,length*.32f+2))
-                throw new System.InvalidOperationException(name+" reaches dry land.");
+        var along=tangent*(channel==0?56:78);var across=outboard*(channel==0?10:15);
+        bool ClearReach(Vector3 origin){
+            for(int k=0;k<96;k++){
+                float a=k*Mathf.PI/48,s=Mathf.Sin(a),c=Mathf.Cos(a);
+                var hull=origin+along*c+across*s;
+                var heading=(-along*s+across*c).normalized;
+                if(!WetFootprint(hull,heading,length+4,length*.32f+5))return false;
+                var side=Vector3.Cross(up,heading);
+                foreach(var buoy in buoyPositions){
+                    var delta=buoy-hull;
+                    if(Mathf.Abs(Vector3.Dot(delta,heading))<length*.5f+4 &&
+                       Mathf.Abs(Vector3.Dot(delta,side))<length*.16f+4)return false;
+                }
+            }
+            return true;
         }
+        bool clear=false;
+        foreach(float shift in new[]{0f,5,-5,10,-10,15,-15,20,-20}){
+            var candidate=centre+outboard*shift;
+            if(!ClearReach(candidate))continue;
+            centre=candidate;clear=true;break;
+        }
+        if(!clear)throw new System.InvalidOperationException(name+" has no clear passage between channel markers.");
         var g=new MarinaGeometry();var f=Vector3.forward;var r=Vector3.right;
         var runningLights=new MarinaSignalLights();
         float beam=length*.31f,h=length*.083f;Hull(g,Vector3.zero,f,length,beam,h,paint);
@@ -365,7 +398,7 @@ internal sealed class MarinaHarbour {
         if(!go.TryGetComponent(out MarinaSailingYacht yacht))yacht=go.AddComponent<MarinaSailingYacht>();
         runningLights.Save(folder,name+" running lights",go.transform);
         yacht.loopCentre=centre;yacht.along=along;yacht.across=across;
-        yacht.channel=channel;yacht.period=channel==0?92:116;yacht.initialPhase=channel==0?.98f:4.38f;
+        yacht.channel=channel;yacht.period=channel==0?112:145;yacht.initialPhase=channel==0?.98f:4.38f;
         yacht.Pose(0);
     }
     public void Build(){
@@ -410,8 +443,8 @@ internal sealed class MarinaHarbour {
         LightPosition("_WheelLights",streets.At(1514,664)+up*85);
         LightPosition("_BlueDome",streets.At(646,617)+new Vector3(0,5,-18));
         LightPosition("_RoseDome",streets.At(713,603)+new Vector3(0,5,-18));
-        RacingYacht("Harbour - Ivory cutter",949,42,14,0,0x315b76,0xb65b46);
-        RacingYacht("Harbour - Bluewater sloop",1190,49,17.2f,1,0xced3c7,0x527e99);
+        RacingYacht("Harbour - Ivory cutter",949,76,14,0,0x315b76,0xb65b46);
+        RacingYacht("Harbour - Bluewater sloop",1190,79,17.2f,1,0xced3c7,0x527e99);
         EditorUtility.SetDirty(water);
         SaveGeometry(boats,"Harbour - Moored launches sails and pontoons");
         signals.Save(folder,"Harbour - Ship and quay signal lights",root);

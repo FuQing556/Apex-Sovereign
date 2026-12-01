@@ -9,13 +9,24 @@ Shader "Apex/Marina Landmark Tubing" {
             HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex Vert
+            #pragma shader_feature_local_vertex _ MARINA_FLYER
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
-            struct Source { float4 pos:POSITION; float3 along:NORMAL; float4 ink:COLOR; float2 width:TEXCOORD0; float2 style:TEXCOORD1; };
+            #if defined(MARINA_FLYER)
+            #include "MarinaFlyerMotion.hlsl"
+            #endif
+            struct Source { float4 pos:POSITION; float3 along:NORMAL; float4 ink:COLOR; float2 width:TEXCOORD0; float2 style:TEXCOORD1;
+                #if defined(MARINA_FLYER)
+                float4 wheel:TEXCOORD3;
+                #endif
+            };
             struct Projected { float4 clip:SV_POSITION; float edge:TEXCOORD0; float3 style:TEXCOORD1; half3 ink:COLOR; };
             Projected Vert(Source v){
                 Projected o;
+                #if defined(MARINA_FLYER)
+                MarinaFlyerPose(v.pos.xyz,v.along,v.wheel);
+                #endif
                 float3 centre=TransformWorldToView(TransformObjectToWorld(v.pos.xyz));
                 float3 axis=mul((float3x3)UNITY_MATRIX_V,TransformObjectToWorldDir(v.along));
                 float2 screenDir=axis.xy+centre.xy*axis.z/max(-centre.z,.1);

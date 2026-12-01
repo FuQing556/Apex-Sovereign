@@ -66,13 +66,15 @@ internal sealed class MarinaWaterfront {
         }
         Finish(name);
     }
-    void Flyer(){
+    internal void Flyer(){
         var basePos=At(1514,664);
         const float radius=73;
         var hub=basePos+up*85;
         var sideways=new Vector3(.76f,0,.65f).normalized;
         var axis=Vector3.Cross(up,sideways);
         var lights=new MarinaLandmarkLighting();
+        var steelMotion=new MarinaMotionBake.WheelBindings(hub,axis);
+        var lightMotion=new MarinaMotionBake.WheelBindings(hub,axis);
         var blue=MarinaLandmarkLighting.Blue;var rose=MarinaLandmarkLighting.Pink;
         Vector3 Ring(float turns,float r,float offset){
             float a=turns*Mathf.PI*2;
@@ -81,6 +83,7 @@ internal sealed class MarinaWaterfront {
         Color Ribbon(float t)=>Color.Lerp(blue,rose,Mathf.SmoothStep(0,1,(Mathf.Sin(t*2*Mathf.PI-.55f)+.35f)*1.45f));
         for(int face=-1;face<=1;face+=2){
             float z=face*3.25f;
+            int first=g.VertexCount;
             for(int i=0;i<84;i++){
                 float t=i/84f,nt=(i+1)/84f;
                 g.Beam(Ring(t,radius,z),Ring(nt,radius,z),.58f,0x6993b5);
@@ -102,6 +105,7 @@ internal sealed class MarinaWaterfront {
                     lights.Strip(Ring(t,14,z*.73f),Ring(t+1/84f,radius-4,z+.28f),Ribbon(t),.22f,.83f);
                 }
             }
+            steelMotion.Rim(first,g.VertexCount);
             foreach(int foot in new[]{-1,1}){
                 var pad=basePos+sideways*(foot*32)+axis*(face*14);
                 var crown=hub+axis*z;
@@ -110,9 +114,11 @@ internal sealed class MarinaWaterfront {
             }
         }
         g.Beam(hub-axis*5.5f,hub+axis*5.5f,3.9f,0x7192aa,24);
+        lightMotion.Rim(0,lights.VertexCount);
         for(int pod=0;pod<28;pod++){
             float t=pod/28f+.25f;
             var pin=Ring(t,radius,0);var cabin=pin-up*2.7f;
+            int steelStart=g.VertexCount,lightStart=lights.VertexCount;
             g.Beam(pin,cabin,.24f,0x959ca1,6);
             g.Box(cabin,6.4f,2.35f,3.15f,0x4a5d76,sideways);
             g.Box(cabin+up*1.28f,6.72f,.28f,3.34f,0x9ba9bf,sideways);
@@ -122,10 +128,25 @@ internal sealed class MarinaWaterfront {
                     g.Box(windows+up*.09f+sideways*(k*.93f),.08f,1.32f,.83f,k==0?0xe2c28f:0x91c1d7,sideways);
                 lights.Strip(windows-sideways*1.55f+up*1.27f,windows+sideways*1.55f+up*1.27f,Ribbon(t),.21f,1.28f);
             }
+            steelMotion.Cabin(steelStart,g.VertexCount,pin);
+            lightMotion.Cabin(lightStart,lights.VertexCount,pin);
         }
         g.Box(basePos-up*.04f,73,.32f,37,0x747d83,sideways);
         g.Box(basePos+up*3,64,6,25,0x192330);
-        Finish("Singapore Flyer",LandmarkSurface());lights.Save(folder,parent,true);
+        const string name="Singapore Flyer";
+        var mat=MarinaBayBuilder.MaterialAt("Flyer operating steel","Apex/Marina Night",-1);
+        mat.EnableKeyword("MARINA_FLYER");
+        var node=parent.Find(name);
+        if(!node)node=g.Save(folder,name,parent,mat).transform;
+        else{
+            node.GetComponent<MeshFilter>().sharedMesh=g.SaveMesh(folder,name);
+            node.GetComponent<MeshRenderer>().sharedMaterial=mat;
+        }
+        if(!node.TryGetComponent(out MarinaObservationWheel wheel))wheel=node.gameObject.AddComponent<MarinaObservationWheel>();
+        wheel.axle=axis;
+        steelMotion.Apply(node.GetComponent<MeshFilter>().sharedMesh);
+        lightMotion.Apply(lights.Save(folder,parent,true));
+        g=new MarinaGeometry();
     }
     void Hall(Vector3 p,float w,float d,float h,Vector3 f){
         var right=Vector3.Cross(up,f);

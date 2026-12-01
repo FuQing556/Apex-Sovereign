@@ -15,11 +15,20 @@ Shader "Apex/Marina Palm" {
             struct Out {float4 clip:SV_POSITION;float3 p:TEXCOORD0;half3 n:TEXCOORD1;float2 uv:TEXCOORD2;half3 ink:COLOR;};
             Out Vert(In v){
                 Out o;o.p=TransformObjectToWorld(v.pos);
-                float wave=sin(_Time.y*.87+dot(o.p.xz,float2(.16,.107)));
-                o.p.x+=wave*.10*v.uv.y*v.uv.y;
-                o.p.y+=sin(_Time.y*1.2+o.p.z*.27)*.06*v.uv.y;
+                // Broad gusts travel along the promenade. Individual pinnae twist
+                // inside that slower bend; the socket at the trunk stays fixed.
+                float2 wind=float2(.86,-.51);
+                float phase=dot(o.p.xz,wind);
+                float gust=.54*sin(_Time.y*1.19-phase*.085)+.27*sin(_Time.y*.66-phase*.052);
+                float lengthWeight=v.uv.y*v.uv.y;
+                float tip=sin(_Time.y*2.95+phase*.72+o.p.y*.41);
+                float strength=.63+.68*_MarinaRainAmount;
+                o.p.xz+=wind*lengthWeight*strength*(.21+gust+.12*tip);
+                o.p.y+=lengthWeight*strength*(.24*gust+.11*tip*(2*v.uv.x-1));
                 o.clip=TransformWorldToHClip(o.p);
-                o.n=TransformObjectToWorldNormal(v.normal);o.uv=v.uv;o.ink=v.ink.rgb;return o;
+                o.n=TransformObjectToWorldNormal(v.normal);
+                o.n.xz-=wind*lengthWeight*strength*(.14*gust+.09*tip);
+                o.uv=v.uv;o.ink=v.ink.rgb;return o;
             }
             half4 Frag(Out i):SV_Target {
                 half4 leaf=SAMPLE_TEXTURE2D(_Leaf,sampler_Leaf,i.uv);

@@ -20,6 +20,7 @@ Shader "Apex/Marina Light Shaft" {
                 float4 _Scattering;
                 float _Lens,_Length;
             CBUFFER_END
+            float _MarinaRainAmount;
             struct In { float3 positionOS:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Out { float4 clip:SV_POSITION;float3 world:TEXCOORD0;UNITY_VERTEX_INPUT_INSTANCE_ID };
             Out Vert(In i) {
@@ -54,7 +55,7 @@ Shader "Apex/Marina Light Shaft" {
                 }
                 float range=100+_Length*4.3;
                 float fade=1-smoothstep(range,range*1.65,entry);
-                return half4(_Scattering.rgb*(tau*visible*(fade/6)),0);
+                return half4(_Scattering.rgb*(tau*visible*(fade/6))*(1+.46*_MarinaRainAmount),0);
             }
             ENDHLSL
         }

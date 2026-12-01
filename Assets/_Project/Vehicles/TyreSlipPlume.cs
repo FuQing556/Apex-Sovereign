@@ -109,6 +109,9 @@ namespace Apex {
                     float rolling=Mathf.SmoothStep(0,1,Mathf.InverseLerp(10,21,groundSpeed));
                     target*=Mathf.Lerp(sustained,1,rolling);
                 }
+                // Wet grass cannot loft dry soil; a prolonged scrub on wet asphalt
+                // leaves a lighter rubber plume behind the water displaced at each tyre.
+                if(MarinaWeather.IsRaining)target*=grass?.08f:.22f;
                 float responseTime=target>trail.amount?.045f:.095f;
                 trail.amount=Mathf.Lerp(trail.amount,target,1-Mathf.Exp(-dt/responseTime));
                 if(trail.amount<.008f && target<=0){trail.carry=0;trail.origin=origin;continue;}

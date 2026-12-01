@@ -22,6 +22,7 @@ Shader "Apex/Marina Night" {
         Pass {
             HLSLPROGRAM
             #pragma vertex Vert
+            #pragma shader_feature_local_vertex _ MARINA_FLYER
             #pragma fragment Frag
             #pragma target 3.5
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
@@ -34,6 +35,9 @@ Shader "Apex/Marina Night" {
             #include "MarinaLighting.hlsl"
             #include "MarinaMediaReflection.hlsl"
             #include "MarinaSignalPulse.hlsl"
+            #if defined(MARINA_FLYER)
+            #include "MarinaFlyerMotion.hlsl"
+            #endif
             TEXTURE2D(_Artwork); SAMPLER(sampler_Artwork);
             TEXTURE2D(_Aggregate); SAMPLER(sampler_Aggregate);
             TEXTURE2D(_WearSurvey); SAMPLER(sampler_WearSurvey);
@@ -49,6 +53,7 @@ Shader "Apex/Marina Night" {
             float4 _WheelLights,_BlueDome,_RoseDome;
             CBUFFER_END
             float4 _MarinaYachtWakeA,_MarinaYachtWakeB;
+            float4 _MarinaLinerWake,_MarinaCargoWake;
             float HarbourGlint(float4 source,float3 waterPosition,float3 eye,float3 normal) {
                 float3 delta=source.xyz-waterPosition;
                 float d2=max(dot(delta,delta),.04);
@@ -103,10 +108,28 @@ Shader "Apex/Marina Night" {
                 float lip=1-smoothstep(.24,.32+aa,abs(crest));
                 return lip*smoothstep(3,7,aft)*(1-smoothstep(10,31,aft))*dot(heading,heading);
             }
-            struct In { float4 positionOS:POSITION; float3 normalOS:NORMAL; half4 color:COLOR; float2 uv:TEXCOORD0; float2 shelter:TEXCOORD2; };
+            float ShipWake(float4 stern,float2 xy){
+                float2 offset=xy-stern.xy,heading=stern.zw;
+                float aft=-dot(offset,heading);
+                float abeam=abs(dot(offset,float2(-heading.y,heading.x)));
+                float width=4.5+.21*aft;
+                float edge=abs(abeam-width);
+                float feather=clamp(fwidth(edge),.8,4);
+                float foam=1-smoothstep(1,2+feather,edge);
+                float screws=(1-smoothstep(2,6,abs(abeam-3)))*(1-smoothstep(5,30,aft));
+                return (foam+.56*screws)*smoothstep(-1,5,aft)*(1-smoothstep(24,82,aft))*dot(heading,heading);
+            }
+            struct In { float4 positionOS:POSITION; float3 normalOS:NORMAL; half4 color:COLOR; float2 uv:TEXCOORD0; float2 shelter:TEXCOORD2;
+                #if defined(MARINA_FLYER)
+                float4 wheel:TEXCOORD3;
+                #endif
+            };
             struct Out { float4 clip:SV_POSITION; float3 w:TEXCOORD0; half4 ink:COLOR; float2 uv:TEXCOORD1; float3 normal:TEXCOORD2; half2 ambient:TEXCOORD3; };
             Out Vert(In i) {
                 Out o;
+                #if defined(MARINA_FLYER)
+                MarinaFlyerPose(i.positionOS.xyz,i.normalOS,i.wheel);
+                #endif
                 o.w=TransformObjectToWorld(i.positionOS.xyz);
                 o.clip=TransformWorldToHClip(o.w);
                 o.normal=TransformObjectToWorldNormal(i.normalOS);
@@ -166,6 +189,8 @@ Shader "Apex/Marina Night" {
                     float exposed=lerp(.65*chip.b+.35*cluster.b,.5+.16*(cluster.b-.5),farRoad);
                     // Wet pores darken first; a connected reflective film only forms
                     // in wetter depressions. Raised chips interrupt the reflected lamp.
+                    float catchment=smoothstep(.07,.72,wet+.12*(.5-cluster.b));
+                    wet=saturate(wet+_MarinaRainAmount*(.11+.31*catchment)*(1-.44*exposed));
                     float damp=saturate(wet*1.32);
                     float waterFilm=smoothstep(.42,.82,wet+.22*(.5-exposed));
                     float3 spill=MarinaSpill(xy);
@@ -217,7 +242,7 @@ Shader "Apex/Marina Night" {
                     float2 slope=WaterSlope(float2(.76,.65),swell,.091)
                         +WaterSlope(float2(.31,-.95),crossing,.064)
                         +WaterSlope(float2(.84,.54),chop,.048)
-                        +WaterSlope(float2(-.42,.91),capillary,.028);
+                        +WaterSlope(float2(-.42,.91),capillary,.028+.023*_MarinaRainAmount);
                     float3 wn=normalize(float3(-slope.x,1,-slope.y));
                     float3 refl=reflect(-eye,wn);
                     float fres=.025+.975*pow(1-saturate(dot(wn,eye)),5);
@@ -239,6 +264,7 @@ Shader "Apex/Marina Night" {
                         +float3(.03,.52,.91)*WaterfrontReflection(_BlueDome,p,refl,19,5)
                         +float3(.88,.046,.32)*WaterfrontReflection(_RoseDome,p,refl,19,5));
                     float wake=YachtWake(_MarinaYachtWakeA,xy)+YachtWake(_MarinaYachtWakeB,xy);
+                    wake+=.86*(ShipWake(_MarinaLinerWake,xy)+ShipWake(_MarinaCargoWake,xy));
                     col+=float3(.048,.102,.118)*wake*(.36+.64*tide);
                 } else {
                     float3 spill=MarinaSpill(p.xz)*exp(-max(0,p.y-4)*.045);

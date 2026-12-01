@@ -6,6 +6,7 @@ using UnityEngine.Rendering;
 namespace Apex.Editor {
 internal sealed class MarinaGeometry {
     readonly List<Vector3> verts=new();
+    internal int VertexCount=>verts.Count;
     readonly List<int> tris=new();
     readonly List<Color32> colors=new();
     readonly List<Vector2> uv=new();

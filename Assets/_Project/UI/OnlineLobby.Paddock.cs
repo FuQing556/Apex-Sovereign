@@ -114,7 +114,10 @@ public sealed partial class OnlineLobby {
         Rect(drivingGroup,0,1,252,-119,651,310);Rect(mediaGroup,0,1,252,-119,651,310);
         var coach=setupPage.Find("副驾路书").GetComponent<Button>();
         ArrangeOptions(drivingGroup,new[]{p.toggleAdvanced,p.toggleRecovery,p.toggleGR86Gears,coach});
-        ArrangeOptions(mediaGroup,new[]{p.toggleMapView,p.blurToggle,p.cycleVolume});
+        var weather=Button(mediaGroup,"滨海湾天气",CycleMarinaWeather);
+        marinaWeatherButton=weather;
+        ArrangeOptions(mediaGroup,new[]{p.toggleMapView,p.blurToggle,p.cycleVolume,weather});
+        RefreshMarinaWeather();
         drivingTab=ActionButton(setupPage,"驾驶",25,122,182,()=>SettingsTab(SettingsSection.Drive));
         bindingTab=ActionButton(setupPage,"操作键位",25,176,182,()=>SettingsTab(SettingsSection.Keys));
         cameraTab=ActionButton(setupPage,"追车镜头",25,230,182,()=>SettingsTab(SettingsSection.Camera));

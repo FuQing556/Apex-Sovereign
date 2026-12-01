@@ -29,20 +29,26 @@ Shader "Apex/Marina Sky" {
                 float3 city=pink*float3(.19,.013,.078)+blue*float3(.010,.042,.135)
                            +violet*float3(.035,.012,.058);
                 base+=city*exp(-alt*17)*.082;
-                float2 wind=float2(.00016,-.00005)*_Time.y;
+                float rain=_MarinaRainAmount;
+                float2 wind=float2(.00016,-.00005)*_Time.y*(1+2.8*rain);
                 float2 sheet=d.xz/(alt+.23);
                 float cirrus=SAMPLE_TEXTURE2D(_CloudDecks,sampler_CloudDecks,sheet*.17-wind*.39+float2(.32,.43)).b;
                 base+=smoothstep(.43,.80,cirrus)*smoothstep(.015,.22,alt)*float3(.0025,.0043,.010);
                 float2 uv=sheet*.24+wind+float2(.64,.27);
                 float2 field=SAMPLE_TEXTURE2D(_CloudDecks,sampler_CloudDecks,uv).rg;
                 float cover=smoothstep(.33,.62,field.x)*smoothstep(-.055,.05,d.y);
+                // A low rain deck crosses beneath the moonlit layer. Its gaps still
+                // show the upper cloud silhouettes and glow from the waterfront.
+                float lowDeck=SAMPLE_TEXTURE2D(_CloudDecks,sampler_CloudDecks,sheet*.12+wind*1.7).g;
+                float overcast=rain*(.50+.48*smoothstep(.20,.72,lowDeck));
+                cover=lerp(cover,1,overcast*smoothstep(-.07,.04,d.y));
                 float litEdge=saturate(.28+(field.x-field.y)*2.5);
                 float rim=smoothstep(.33,.47,field.x)*(1-smoothstep(.49,.65,field.x));
                 float3 underside=float3(.0022,.0038,.0098)+city*exp(-alt*10)*(.026+rim*.69);
                 float3 moonlight=float3(.022,.034,.061)*(.33+exp(-moonDistance*2.8));
-                base=lerp(base,underside+moonlight*litEdge,cover);
+                base=lerp(base,underside+moonlight*litEdge*(1-.50*overcast),cover);
                 float moon=(1-smoothstep(.007,.009,moonDistance))*(1-cover*.98);
-                base+=float3(.97,1.08,1.22)*moon+float3(.030,.048,.088)*exp(-moonDistance*21)*(1-cover*.72);
+                base+=float3(.97,1.08,1.22)*moon*(1-.8*overcast)+float3(.030,.048,.088)*exp(-moonDistance*21)*(1-cover*.72);
                 #if defined(UNITY_COLORSPACE_GAMMA)
                 base=LinearToSRGB(base);
                 #endif
