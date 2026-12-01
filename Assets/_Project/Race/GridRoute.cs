@@ -20,7 +20,7 @@ public sealed class GridRaceSettings {
 
 // All drivers use the same sampled geometry to plan their approach to each corner.
 public sealed class GridRoute {
-    readonly Vector3[] centre,line;
+    readonly Vector3[] centre,line,right;
     readonly float[] curvature,speed,gateStation;
     public readonly float step,length;
     public readonly float driftCurvature;
@@ -47,10 +47,13 @@ public sealed class GridRoute {
             float s=i*step;while(segment<n-1 && arc[segment+1]<s)segment++;
             centre[i]=line[i]=Vector3.Lerp(raw[segment],raw[(segment+1)%n],Mathf.InverseLerp(arc[segment],arc[segment+1],s));
         }
+        // The road cross-section is fixed while the racing line relaxes over 75 passes.
+        right=new Vector3[count];
+        for(int i=0;i<count;i++)right[i]=Vector3.Cross(Vector3.up,centre[Wrap(i+1)]-centre[Wrap(i-1)]).normalized;
         var scratch=new Vector3[count];
         for(int pass=0;pass<75;pass++){
             for(int i=0;i<count;i++){
-                var side=Right(i);var mid=(line[Wrap(i-2)]+line[Wrap(i+2)])*.5f;
+                var side=right[i];var mid=(line[Wrap(i-2)]+line[Wrap(i+2)])*.5f;
                 scratch[i]=centre[i]+side*Mathf.Clamp(Vector3.Dot(mid-centre[i],side),-tune.lineWidth,tune.lineWidth);
             }
             System.Array.Copy(scratch,line,count);
@@ -78,10 +81,9 @@ public sealed class GridRoute {
     }
     int Wrap(int i)=>(i%line.Length+line.Length)%line.Length;
     int At(float station)=>Wrap(Mathf.RoundToInt(station/step));
-    Vector3 Right(int i)=>Vector3.Cross(Vector3.up,centre[Wrap(i+1)]-centre[Wrap(i-1)]).normalized;
     internal Vector3 Centre(float s)=>centre[At(s)];
-    public Vector3 Target(float s,float offset)=>line[At(s)]+Right(At(s))*offset;
-    public float Offset(Vector3 point,float s){int i=At(s);return Vector3.Dot(point-line[i],Right(i));}
+    public Vector3 Target(float s,float offset){int i=At(s);return line[i]+right[i]*offset;}
+    public float Offset(Vector3 point,float s){int i=At(s);return Vector3.Dot(point-line[i],right[i]);}
     public float Bend(float s)=>curvature[At(s)];
     public float Pace(float s)=>speed[At(s)];
     internal float Pace(float s,float[] plan)=>(plan??speed)[At(s)];

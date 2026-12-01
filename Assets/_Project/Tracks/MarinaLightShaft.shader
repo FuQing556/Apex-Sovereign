@@ -4,6 +4,7 @@ Shader "Apex/Marina Light Shaft" {
         _Length("Lit reach in metres", Float)=12
         _Lens("Lens radius / far radius", Range(.01,.5))=.12
         [HideInInspector] _PatrolStopPlane("Patrol receiving plane", Vector)=(0,1,0,0)
+        [HideInInspector] _PatrolLampGain("Patrol exposure", Float)=1
     }
     SubShader {
         Tags { "Queue"="Transparent-20" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" "DisableBatching"="True" }
@@ -24,9 +25,10 @@ Shader "Apex/Marina Light Shaft" {
             CBUFFER_START(UnityPerMaterial)
                 float4 _Scattering;
                 float4 _PatrolStopPlane;
-                float _Lens,_Length;
+                float _Lens,_Length,_PatrolLampGain;
             CBUFFER_END
             float _MarinaRainAmount;
+            float _MarinaEconomyRain;
             struct In { float3 positionOS:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Out { float4 clip:SV_POSITION;float3 world:TEXCOORD0;UNITY_VERTEX_INPUT_INSTANCE_ID };
             Out Vert(In i) {
@@ -117,14 +119,16 @@ Shader "Apex/Marina Light Shaft" {
                     entry+=low;
                     float chord=max(0,high-low);
                     float tau=0;
-                    [unroll] for(int j=0;j<4;j++){
-                        float3 h=origin+dir*(entry+chord*(j+.5)*.25);
+                    int samples=_MarinaEconomyRain>.5?2:4;
+                    float stepLength=chord/samples;
+                    [loop] for(int j=0;j<samples;j++){
+                        float3 h=origin+dir*(entry+stepLength*(j+.5));
                         float t=saturate(h.y+.5),radius=.5*lerp(_Lens,1,t);
                         float scatter=saturate(1-dot(h.xz,h.xz)/(radius*radius));
                         tau+=scatter*scatter*lerp(1.85,1,t)/(1+3.5*t*t);
                     }
-                    light+=_Scattering.rgb*(tau*chord*.25)*lerp(1,3.05,_MarinaRainAmount);
-                    return half4(light*(1-smoothstep(118,160,entry)),0);
+                    light+=_Scattering.rgb*(tau*stepLength)*lerp(1,3.05,_MarinaRainAmount);
+                    return half4(light*(_PatrolLampGain*(1-smoothstep(118,160,entry))),0);
                 #else
                 // Integrate only the air between the first volume face and the opaque surface.
                 float tau=0;

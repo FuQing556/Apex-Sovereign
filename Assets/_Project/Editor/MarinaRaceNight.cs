@@ -156,7 +156,7 @@ internal sealed class MarinaRaceNight {
         }
         throw new System.InvalidOperationException("No space for race screen at "+title);
     }
-    void Drones(){
+    void BakeDroneBody(){
         var g=new MarinaGeometry();var f=Vector3.forward;var r=Vector3.right;
         g.Box(Vector3.zero,.6f,.28f,.88f,0xc2c8c4);
         g.Box(Vector3.down*.27f,.32f,.28f,.34f,0x354556);g.Box(f*.18f-up*.27f,.18f,.15f,.06f,0x77a9bc);
@@ -166,13 +166,7 @@ internal sealed class MarinaRaceNight {
             g.Box(end+up*.19f,.85f,.035f,.08f,0xabb6bb,Quaternion.Euler(0,32*z,0)*f);
             g.Box(end-up*.025f,.18f,.08f,.18f,s>0?0x77e9fc:0xff559e);
         }
-        var first=g.Save(folder,"Broadcast quadcopter",root,city);var second=Object.Instantiate(first,root);
-        void Flight(GameObject drone,Vector3 centre,Vector3 sweep,float period,float phase){
-            drone.transform.localPosition=centre;
-            var flight=drone.AddComponent<MarinaBroadcastDrone>();flight.sweep=sweep;flight.period=period;flight.phase=phase;
-        }
-        Flight(first,map.main[0]+up*18,Forward(map.main,0)*39,36,.4f);
-        Flight(second,map.At(962,810)+up*19,Vector3.right*55,47,2.2f);
+        g.SaveMesh(folder,"Broadcast quadcopter");
     }
     public void Build(){
         CivicGrass();
@@ -209,7 +203,7 @@ internal sealed class MarinaRaceNight {
             g.Save(folder,"Night streets - "+districts[sector],root,city);
         }
         if(groups<25 || gardens<6)throw new System.InvalidOperationException($"Street dressing too sparse: {groups} lots / {gardens} gardens");
-        new MarinaHarbour(map,river,root,folder,city).Build();Drones();
+        new MarinaHarbour(map,river,root,folder,city).Build();BakeDroneBody();
         Debug.Log($"Marina Bay race night: {groups} staffed spectator and service areas, {hubs} paddock and market compounds, {gardens} grass beds, three feature screens.");
     }
 }

@@ -5,44 +5,51 @@ using UnityEngine.SceneManagement;
 
 namespace Apex {
 public sealed class MarinaBroadcastDrone : MonoBehaviour {
-    // The two authored anchor points choose separate stretches of the circuit.
-    public Vector3 sweep;
-    public float across=7,period=40,phase;
+    public MarinaPatrolRoute route;
+    [Min(1)] public float cruiseKph=256;
+    [Range(0,1)] public float routeOffset01;
+    // Previous scene versions serialized the hover parameters and initial anchor.
+    [HideInInspector] public Vector3 sweep;
+    [HideInInspector] public float across=7,period=40,phase;
+
     static readonly int StopPlane=Shader.PropertyToID("_PatrolStopPlane");
+    static readonly int LampGain=Shader.PropertyToID("_PatrolLampGain");
     readonly RaycastHit[] hits=new RaycastHit[12];
     MaterialPropertyBlock beamProperties;
-    Circuit circuit;
-    int station;
-    float step;
+    Circuit course;
+    MarinaPatrolFleet fleet;
+    MarinaPatrolRoute path;
+    MeshRenderer body,shaftRenderer,signalRenderer;
     Transform shaft;
-    MeshRenderer shaftRenderer,signalRenderer;
-    Mesh signalMesh;
-    Material signalMaterial;
-    Vector3 receiverNormal=Vector3.up,receiverPoint;
-    float nextSurvey;
-    Camera observer;
+    Vector3 heading,axis,receiverPoint,receiverNormal;
+    float distance,speed,nextPose,nextSurvey,bank,litSince;
+    bool nearEye,joined;
+
+    public RaceCar TrackedCar {get;private set;}
+    public bool BeamVisible=>shaftRenderer && shaftRenderer.enabled;
+    public float FlightSpeedKph=>speed*3.6f;
+    public Vector3 BeamTarget {get;private set;}
 
     void Start(){
-        circuit=GetComponentInParent<Circuit>();
-        if(!circuit || circuit.mapCenterline==null || circuit.mapCenterline.Length<3){enabled=false;return;}
-        var line=circuit.mapCenterline;
-        float best=float.MaxValue;
-        for(int i=0;i<line.Length;i++){
-            var d=line[i]-transform.position;
-            float sq=d.x*d.x+d.z*d.z;
-            if(sq<best){best=sq;station=i;}
-        }
-        step=Mathf.Max(.5f,Vector3.Distance(line[station],line[(station+1)%line.Length]));
-        var beamMat=Resources.Load<Material>("MarinaPatrolShaft");
-        var signalShader=Resources.Load<Shader>("MarinaPatrolSignals");
-        if(!beamMat || !signalShader){Debug.LogError("Missing Marina drone optics.",this);enabled=false;return;}
-        beamProperties=new MaterialPropertyBlock();
-        signalMaterial=new Material(signalShader){name="Patrol navigation lights and rotors"};
-        signalMesh=MakeSignals();
-        signalRenderer=Part("Navigation lights and propellers",signalMesh,signalMaterial);
-        shaftRenderer=Part("Gimballed inspection light",Resources.GetBuiltinResource<Mesh>("Cube.fbx"),beamMat);
-        shaft=shaftRenderer.transform;
-        Pose(Time.timeSinceLevelLoad,true);
+        course=GetComponentInParent<Circuit>();
+        if(!course || course.mapCenterline==null || course.mapCenterline.Length<3){enabled=false;return;}
+        fleet=course.GetComponent<MarinaPatrolFleet>();
+        if(!fleet)fleet=course.gameObject.AddComponent<MarinaPatrolFleet>();
+        joined=fleet.Join(this,course);
+        if(!joined){Debug.LogError("Missing Marina patrol optics.",this);enabled=false;return;}
+        path=route && route.LengthMetres>1?route:fleet.LegacyRoute();
+        float progress=route==path?routeOffset01:path.NearestProgress(course.transform.InverseTransformPoint(transform.position));
+        distance=Mathf.Repeat(progress,1)*path.LengthMetres;
+        speed=Mathf.Max(1,cruiseKph/3.6f);
+        body=GetComponent<MeshRenderer>();
+        beamProperties=new MaterialPropertyBlock();fleet.Equip(this);
+        nearEye=true;Fly(Time.time,0,transform.position);
+    }
+
+    internal void InstallOptics(Mesh mesh,Material signal,Material beam) {
+        signalRenderer=Part("Navigation lights and propellers",mesh,signal);
+        shaftRenderer=Part("Gimballed inspection light",Resources.GetBuiltinResource<Mesh>("Cube.fbx"),beam);
+        shaft=shaftRenderer.transform;shaftRenderer.enabled=false;
     }
 
     MeshRenderer Part(string label,Mesh mesh,Material material){
@@ -57,7 +64,7 @@ public sealed class MarinaBroadcastDrone : MonoBehaviour {
         return renderer;
     }
 
-    static Mesh MakeSignals(){
+    internal static Mesh MakeSignals(){
         var points=new List<Vector3>();var uv=new List<Vector2>();
         var optics=new List<Vector2>();var colours=new List<Color32>();var index=new List<int>();
         void Quad(Vector3 centre,Color32 colour,float radius,float timing){
@@ -81,71 +88,114 @@ public sealed class MarinaBroadcastDrone : MonoBehaviour {
         mesh.UploadMeshData(true);return mesh;
     }
 
-    Vector3 Road(float metres,out Vector3 forward){
-        var line=circuit.mapCenterline;
-        float sample=Mathf.Repeat(station+metres/step,line.Length);
-        int i=(int)sample;
-        var a=line[i];var b=line[(i+1)%line.Length];
-        // Use neighbouring chords for a smooth heading at a centreline sample.
-        var before=b-line[(i-1+line.Length)%line.Length];
-        var after=line[(i+2)%line.Length]-a;
-        forward=Vector3.Lerp(before,after,sample-i);forward.y=0;forward.Normalize();
-        return Vector3.Lerp(a,b,sample-i);
+    internal void Fly(float now,float dt,Vector3 eye){
+        if(!path)return;
+        float desired=Mathf.Max(1,cruiseKph/3.6f);
+        if(TrackedCar && TrackedCar.Chassis)
+            desired=Mathf.Max(desired,TrackedCar.VisualVelocity.magnitude+14);
+        speed=Mathf.MoveTowards(speed,desired,dt*26);
+        distance=Mathf.Repeat(distance+speed*dt,path.LengthMetres);
+
+        if(!nearEye && now<nextPose && (eye-transform.position).sqrMagnitude>385*385)return;
+        path.Sample(distance,out var p,out var direction);
+        var position=course.transform.TransformPoint(p);
+        var tangent=course.transform.TransformDirection(direction).normalized;
+        if(tangent.sqrMagnitude<.001f)tangent=Vector3.forward;
+        if(heading.sqrMagnitude>.01f && dt>.0001f){
+            float yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(heading,Vector3.up),Vector3.ProjectOnPlane(tangent,Vector3.up),Vector3.up);
+            bank=Mathf.Lerp(bank,Mathf.Clamp(-yaw/Mathf.Max(dt,.016f)*.26f,-26,26),1-Mathf.Exp(-dt*8));
+        }
+        heading=tangent;
+        float sq=(eye-position).sqrMagnitude;
+        nearEye=sq<395*395;nextPose=now+.18f;
+        transform.SetPositionAndRotation(position,Quaternion.LookRotation(tangent)*Quaternion.AngleAxis(bank,Vector3.forward));
+        if(signalRenderer)signalRenderer.enabled=nearEye;
+        if(body)body.enabled=nearEye;
     }
 
-    float RouteDistance(float angle)=>23+sweep.magnitude*1.35f*Mathf.Cos(angle)+5*Mathf.Sin(2*angle+.45f);
+    Vector3 Lens=>transform.TransformPoint(new Vector3(0,-.39f,.16f));
 
-    Vector3 Flight(float angle){
-        var road=Road(RouteDistance(angle),out var forward);
-        float cross=across*(.72f*Mathf.Sin(angle)+.16f*Mathf.Sin(3*angle+.9f));
-        return road+Vector3.Cross(Vector3.up,forward)*cross+
-               Vector3.up*(13.2f+1.35f*Mathf.Sin(2*angle-.6f)+.43f*Mathf.Sin(3*angle));
+    internal bool HasSight(Vector3 goal){
+        var from=Lens;
+        if(path.airspace && !path.airspace.ClearSight(course.transform.InverseTransformPoint(from),
+            course.transform.InverseTransformPoint(goal)))return false;
+        var delta=goal-from;float range=delta.magnitude;
+        return !StaticHit(from,delta/range,Mathf.Max(.01f,range-1.4f),out _);
     }
 
-    void Update()=>Pose(Time.timeSinceLevelLoad,false);
+    bool StaticHit(Vector3 from,Vector3 dir,float range,out RaycastHit nearest){
+        nearest=default;
+        int count=gameObject.scene.GetPhysicsScene().Raycast(from,dir,hits,range,
+            Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+        bool found=false;float best=float.MaxValue;
+        for(int i=0;i<count;i++){
+            var h=hits[i];
+            if(h.rigidbody || h.distance>=best || h.collider.gameObject.scene!=gameObject.scene)continue;
+            found=true;best=h.distance;nearest=h;
+        }
+        return found;
+    }
 
-    void Pose(float seconds,bool resurvey){
+    internal void SetTarget(RaceCar next){
+        if(TrackedCar!=next){TrackedCar=next;nextSurvey=0;}
+    }
+
+    internal void Illuminate(bool visible,float now,float dt){
         if(!shaft)return;
-        float angle=phase+seconds*2*Mathf.PI/Mathf.Max(8,period);
-        var position=Flight(angle);
-        var direction=Flight(angle+.025f)-Flight(angle-.025f);
-        transform.SetPositionAndRotation(position,Quaternion.LookRotation(direction,Vector3.up)*
-            Quaternion.Euler(2.6f*Mathf.Sin(angle*2),0,9*Mathf.Cos(angle-.4f)));
-        if(!observer || !observer.isActiveAndEnabled)observer=Camera.main;
-        float distanceSq=observer?(observer.transform.position-position).sqrMagnitude:0;
-        signalRenderer.enabled=distanceSq<260*260;
-        shaftRenderer.enabled=distanceSq<165*165;
-        if(!shaftRenderer.enabled){nextSurvey=0;return;}
-
-        // Aim in track coordinates, independently of the tilting airframe.
-        float travel=RouteDistance(angle);
-        var target=Road(travel+6+9*Mathf.Sin(seconds*.43f+phase),out var forward);
-        target+=Vector3.Cross(Vector3.up,forward)*(4.2f*Mathf.Sin(seconds*.58f+phase)+1.9f*Mathf.Sin(angle));
-        var lens=transform.TransformPoint(new Vector3(0,-.39f,.16f));
-        var delta=target-lens;float range=delta.magnitude;var axis=delta/range;
-        if(resurvey || seconds>=nextSurvey){
-            nextSurvey=seconds+.08f;
-            receiverNormal=Vector3.up;receiverPoint=target;
-            // This central ray stops the entire bundle at a canopy, road or parapet.
-            // Cars inside the bundle receive light at their rendered surface depth.
-            var physics=gameObject.scene.GetPhysicsScene();
-            int count=physics.Raycast(lens,axis,hits,range+5,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-            float nearest=float.MaxValue;
-            for(int i=0;i<count;i++){
-                var h=hits[i];
-                if(h.rigidbody || h.distance>=nearest || Vector3.Dot(h.normal,axis)>-.085f)continue;
-                nearest=h.distance;receiverPoint=h.point;receiverNormal=h.normal;
+        if(!visible){
+            if(shaftRenderer.enabled)shaftRenderer.enabled=false;
+            axis=Vector3.zero;return;
+        }
+        bool first=!shaftRenderer.enabled;
+        shaftRenderer.enabled=true;
+        if(first)litSince=now;
+        var lens=Lens;
+        Vector3 target;
+        if(TrackedCar){
+            // Use the presented transform for both local physics and network cars.
+            target=TrackedCar.transform.position+TrackedCar.transform.up*.68f;
+        }else{
+            var forward=Vector3.ProjectOnPlane(heading,Vector3.up).normalized;
+            target=lens+forward*(15+7*Mathf.Sin(now*.49f+phase))+
+                Vector3.Cross(Vector3.up,forward)*10*Mathf.Sin(now*.74f+phase);
+            target.y=course.grid?course.grid.position.y-.35f:course.transform.position.y;
+        }
+        var delta=target-lens;float range=Mathf.Max(2,delta.magnitude);
+        var direction=delta/range;
+        axis=first?direction:Vector3.RotateTowards(axis,direction,dt*6.6f,0);
+        if(axis.y>=-.015f)axis=(axis+Vector3.down*.04f).normalized;
+        // Keep the pool behind a vehicle on the visible road rather than stopping
+        // the cone in the roof. A car's shell receives the light at its own depth.
+        float length=Mathf.Min(205,Mathf.Max(range+4,(lens.y-target.y+1.3f)/-axis.y));
+        var end=lens+axis*length;
+        if(first || now>=nextSurvey){
+            nextSurvey=now+.064f;
+            receiverPoint=end;receiverNormal=-axis;
+            if(StaticHit(lens,axis,length,out var h)){receiverPoint=h.point;receiverNormal=h.normal;}
+            if(path.airspace && path.airspace.TryObstruction(course.transform.InverseTransformPoint(lens),
+                course.transform.InverseTransformPoint(receiverPoint),out var block)){
+                receiverPoint=course.transform.TransformPoint(block);receiverNormal=-axis;
             }
         }
-        float length=range+6;
+        BeamTarget=receiverPoint;
+        // Lens zoom caps the cone's footprint and its screen overdraw during long tracking passes.
+        float width=Mathf.Clamp(length*.305f,4.8f,9.2f);
         shaft.SetPositionAndRotation(lens+axis*(length*.5f),Quaternion.FromToRotation(Vector3.up,axis));
-        float width=length*.43f;
         shaft.localScale=new Vector3(width,length,width);
-        beamProperties.SetVector(StopPlane,new Vector4(receiverNormal.x,receiverNormal.y,receiverNormal.z,-Vector3.Dot(receiverNormal,receiverPoint)+.075f));
+        beamProperties.SetVector(StopPlane,new Vector4(receiverNormal.x,receiverNormal.y,receiverNormal.z,
+            -Vector3.Dot(receiverNormal,receiverPoint)+.10f));
+        beamProperties.SetFloat(LampGain,Mathf.SmoothStep(0,1,(now-litSince)/.12f));
         shaftRenderer.SetPropertyBlock(beamProperties);
     }
 
-    void OnDisable(){if(shaftRenderer)shaftRenderer.enabled=false;if(signalRenderer)signalRenderer.enabled=false;}
-    void OnDestroy(){if(signalMesh)Destroy(signalMesh);if(signalMaterial)Destroy(signalMaterial);}
+    void OnEnable(){if(fleet && path && !joined){joined=fleet.Join(this,course);nextPose=0;nearEye=true;}}
+    void OnDisable(){
+        if(joined && fleet)fleet.Leave(this);
+        joined=false;TrackedCar=null;
+        if(shaftRenderer)shaftRenderer.enabled=false;
+        if(signalRenderer)signalRenderer.enabled=false;
+        if(body)body.enabled=false;
+    }
+
 }
 }

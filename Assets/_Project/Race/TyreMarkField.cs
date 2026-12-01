@@ -41,11 +41,13 @@ namespace Apex {
         }
 
         readonly List<CarTrails> cars=new List<CarTrails>();
-        const MeshUpdateFlags Upload=MeshUpdateFlags.DontRecalculateBounds;
+        // Fixed ushort topology for every ring slot; updates never replace index data.
+        const MeshUpdateFlags Upload=MeshUpdateFlags.DontRecalculateBounds|MeshUpdateFlags.DontValidateIndices;
         Vertex[] vertices;
         Mesh mesh;
         Bounds bounds;
-        int capacity,cursor,count,pending;
+        int capacity,cursor,count,pending,drawnCount;
+        Bounds drawnBounds;
 
         void Awake(){
             capacity=Mathf.Clamp(segmentBudget,128,16380);
@@ -131,8 +133,13 @@ namespace Apex {
             int head=Mathf.Min(pending,capacity-first);
             mesh.SetVertexBufferData(vertices,first*4,first*4,head*4,0,Upload);
             if(head<pending)mesh.SetVertexBufferData(vertices,0,0,(pending-head)*4,0,Upload);
-            mesh.SetSubMesh(0,new SubMeshDescriptor(0,count*6){bounds=bounds,vertexCount=count*4},Upload);
-            mesh.bounds=bounds;pending=0;
+            bool expanded=drawnBounds!=bounds;
+            if(count!=drawnCount || expanded){
+                mesh.SetSubMesh(0,new SubMeshDescriptor(0,count*6){bounds=bounds,vertexCount=count*4},Upload);
+                drawnCount=count;
+            }
+            if(expanded){mesh.bounds=bounds;drawnBounds=bounds;}
+            pending=0;
         }
         void OnDestroy(){if(mesh)Destroy(mesh);}
     }

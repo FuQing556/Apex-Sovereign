@@ -17,12 +17,18 @@ public sealed class DriveTelemetry : MonoBehaviour {
     bool mark,collision;
     string driverName,vehicleName;
     IDriver previousDriver;
-    readonly StringBuilder row=new StringBuilder(768);
+    readonly StringBuilder row=new StringBuilder(2048);
+    readonly char[] numberBuffer=new char[64];
+    char[] lineBuffer=new char[2048];
+    WheelHit[] contacts;
+    float[] wheelRpm;
     readonly VehicleStepTrace steps=new VehicleStepTrace();
     static readonly CultureInfo Culture=CultureInfo.InvariantCulture;
 
     public void Begin(RaceSession owner,RaceCar vehicle,string track){
         session=owner; car=vehicle;
+        contacts=new WheelHit[car.wheels.Length];
+        wheelRpm=new float[car.wheels.Length];
         vehicleName=car.spec.name.Replace("\"","\"\"");
         try {
 #if UNITY_EDITOR
@@ -52,14 +58,27 @@ public sealed class DriveTelemetry : MonoBehaviour {
     }
     void OnCollisionStay(Collision hit){collision=true;if(car)steps.Contact(hit,car.Chassis);}
     void OnCollisionEnter(Collision hit){collision=true;if(car)steps.Contact(hit,car.Chassis);}
-    void Field(float value){row.Append(',').Append(value.ToString("0.####",Culture));}
+    void Field(float value){
+        row.Append(',');
+        value.TryFormat(numberBuffer,out int length,"0.####",Culture);
+        row.Append(numberBuffer,0,length);
+    }
+    void TimeField(double value){
+        row.Append(',');
+        if(value.TryFormat(numberBuffer,out int length,"F4",Culture))row.Append(numberBuffer,0,length);
+        else row.Append(value.ToString("F4",Culture));
+    }
+    void WriteSample(){
+        if(row.Length>lineBuffer.Length)Array.Resize(ref lineBuffer,Math.Max(row.Length,lineBuffer.Length*2));
+        row.CopyTo(0,lineBuffer,0,row.Length);
+        writer.WriteLine(lineBuffer,0,row.Length);
+    }
     void Flag(bool value){row.Append(value?",1":",0");}
     void FixedUpdate(){
         if(writer==null)return;
         try {
             row.Clear();row.Append(++tick);
-            row.Append(',').Append(Time.fixedTimeAsDouble.ToString("F4",Culture));
-            row.Append(',').Append(Time.realtimeSinceStartupAsDouble.ToString("F4",Culture));
+            TimeField(Time.fixedTimeAsDouble);TimeField(Time.realtimeSinceStartupAsDouble);
             row.Append(',').Append(session.State).Append(',').Append(session.CurrentLap).Append(',').Append(session.NextCheckpoint);
             if(previousDriver!=car.Driver){
                 previousDriver=car.Driver;
@@ -75,9 +94,11 @@ public sealed class DriveTelemetry : MonoBehaviour {
             Field(pos.x);Field(pos.y);Field(pos.z);Field(car.Speed);Field(velocity.x);Field(velocity.z);
             Field((Quaternion.Inverse(body.rotation)*body.angularVelocity).y*Mathf.Rad2Deg);
             Field(car.Gear+1);Field(car.BoostRemaining);
-            foreach(var w in car.wheels){
-                Field(w.steerAngle);Field(w.rpm);Field(w.motorTorque);Field(w.brakeTorque);
-                bool grounded=w.GetGroundHit(out var hit);Flag(grounded);Field(hit.force);Field(hit.forwardSlip);Field(hit.sidewaysSlip);
+            for(int i=0;i<car.wheels.Length;i++){
+                var w=car.wheels[i];wheelRpm[i]=w.rpm;
+                Field(w.steerAngle);Field(wheelRpm[i]);Field(w.motorTorque);Field(w.brakeTorque);
+                bool grounded=w.GetGroundHit(out contacts[i]);Flag(grounded);
+                var hit=contacts[i];Field(hit.force);Field(hit.forwardSlip);Field(hit.sidewaysSlip);
             }
             row.Append(',').Append(input.frame).Append(',').Append(input.keyboardId);
             Flag(car.DriftEngaged);Field(car.HandbrakeApplied);Field(car.SignedDriftAngle);
@@ -111,7 +132,7 @@ public sealed class DriveTelemetry : MonoBehaviour {
             for(int i=0;i<4;i++)Field(car.CompetitionChassis?.RollingPowerW(i)??0);
             for(int i=0;i<4;i++)row.Append(',').Append(TyreSurface.Label(car.WheelCover(i)));
             row.Append(',').Append(car.Differential?.id??"original").Append(',').Append(car.RearWheels?.id??"original");
-            steps.Append(row,car,Time.fixedDeltaTime);writer.WriteLine(row.ToString());
+            steps.Append(row,car,Time.fixedDeltaTime,contacts,wheelRpm);WriteSample();
             if(tick%50==0 || mark)writer.Flush();
             mark=collision=false;
             if(session.State==RaceSession.Phase.Results)Close();

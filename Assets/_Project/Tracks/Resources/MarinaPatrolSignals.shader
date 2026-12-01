@@ -25,7 +25,7 @@ Shader "Apex/Marina Patrol Signals" {
                     o.clip=mul(UNITY_MATRIX_P,float4(view,1));
                 }
                 o.uv=v.corner;o.optic=v.optic;
-                o.tint=half4(SRGBToLinear(v.ink.rgb),1-smoothstep(155,245,distanceM));
+                o.tint=half4(SRGBToLinear(v.ink.rgb),1-smoothstep(225,395,distanceM));
                 return o;
             }
             half4 Frag(Out i):SV_Target {

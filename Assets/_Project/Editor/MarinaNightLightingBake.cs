@@ -73,6 +73,7 @@ public static class MarinaNightLightingBake {
         EditorUtility.SetDirty(floods);
         MarinaMediaLandmark.Install(course);
         MarinaTracksideWorkshops.Install(course);
+        MarinaPatrolBake.Install(course);
         CircuitReflectionBake.Install(course,false,"MarinaBay");
     }
     static void InstallPromenadeLights(Circuit course,Transform district,Material city,List<Vector4> sources,Vector3[] poles) {

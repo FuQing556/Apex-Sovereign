@@ -19,9 +19,13 @@ public sealed class VehicleStepTrace {
             foreach(var k in new[]{"hit_x","hit_y","hit_z","normal_x","normal_y","normal_z","wheel_accel_rad_s2","long_stiff","lat_stiff"})
                 s.Append(',').Append(w).Append('_').Append(k);
     }
-    static void N(StringBuilder s,float x)=>s.Append(',').Append(x.ToString("G9",CultureInfo.InvariantCulture));
-    static void V(StringBuilder s,Vector3 v){N(s,v.x);N(s,v.y);N(s,v.z);}
-    static void Q(StringBuilder s,Quaternion q){V(s,new Vector3(q.x,q.y,q.z));N(s,q.w);}
+    readonly char[] numberBuffer=new char[32];
+    void N(StringBuilder s,float x){
+        x.TryFormat(numberBuffer,out int length,"G9",CultureInfo.InvariantCulture);
+        s.Append(',').Append(numberBuffer,0,length);
+    }
+    void V(StringBuilder s,Vector3 v){N(s,v.x);N(s,v.y);N(s,v.z);}
+    void Q(StringBuilder s,Quaternion q){V(s,new Vector3(q.x,q.y,q.z));N(s,q.w);}
     readonly float[] rpm=new float[4];
     Vector3 previousH,previousTorque,impulse,angularImpulse;
     int previousReset,contacts;
@@ -36,7 +40,8 @@ public sealed class VehicleStepTrace {
             contacts++;
         }
     }
-    public void Append(StringBuilder s,RaceCar car,float dt){
+    public void Append(StringBuilder s,RaceCar car,float dt)=>Append(s,car,dt,null,null);
+    internal void Append(StringBuilder s,RaceCar car,float dt,WheelHit[] sampledContacts,float[] sampledRpm){
         var b=car.Chassis;var chassis=car.CompetitionChassis;
         var h=Momentum(b);
         bool valid=sampled && previousReset==car.ResetGeneration;
@@ -48,9 +53,11 @@ public sealed class VehicleStepTrace {
         Q(s,b.rotation);Q(s,b.inertiaTensorRotation);s.Append(',').Append(car.ResetGeneration).Append(valid?",1":",0").Append(',').Append(contacts).Append(',').Append(contactName);
         s.Append(car.AppliedCommand.keyboardRecovery?",1":",0");N(s,dt);
         for(int i=0;i<4;i++){
-            var w=car.wheels[i];w.GetGroundHit(out var hit);
-            V(s,hit.point);V(s,hit.normal);N(s,valid?(w.rpm-rpm[i])*Mathf.PI/(30*previousDt):0);
-            N(s,w.forwardFriction.stiffness);N(s,w.sidewaysFriction.stiffness);rpm[i]=w.rpm;
+            var w=car.wheels[i];WheelHit hit;
+            if(sampledContacts!=null)hit=sampledContacts[i];else w.GetGroundHit(out hit);
+            float current=sampledRpm!=null?sampledRpm[i]:w.rpm;
+            V(s,hit.point);V(s,hit.normal);N(s,valid?(current-rpm[i])*Mathf.PI/(30*previousDt):0);
+            N(s,w.forwardFriction.stiffness);N(s,w.sidewaysFriction.stiffness);rpm[i]=current;
         }
         previousReset=car.ResetGeneration;previousH=h;previousTorque=chassis?.AppliedTorque??Vector3.zero;
         previousDt=dt;sampled=true;contacts=0;contactName="";impulse=angularImpulse=Vector3.zero;
