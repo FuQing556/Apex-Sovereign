@@ -92,6 +92,10 @@ namespace Apex.Editor {
                 var color=new Color(s.r,s.g,s.b).gamma;color.a=s.a;
                 mat.SetColor("_BaseColor",color);mat.SetFloat("_Metallic",s.metal);
                 mat.SetFloat("_Smoothness",s.gloss);mat.SetFloat("_Cull",(int)CullMode.Off);
+                if(model==MapModel && s.name=="Bark"){
+                    mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Weathered bridge timber.jpg"));
+                    mat.SetColor("_BaseColor",Color.white);mat.SetFloat("_Metallic",0);mat.SetFloat("_Smoothness",.18f);
+                }
                 if(s.name=="Cedar boughs" || s.name=="Birch canopy"){
                     var tree=Load<Texture2D>(MapDir+(s.name=="Cedar boughs"?"Japanese cedar.png":"Mountain birch.png"));
                     mat.SetTexture("_BaseMap",tree);mat.SetFloat("_AlphaClip",1);mat.SetFloat("_Cutoff",.34f);

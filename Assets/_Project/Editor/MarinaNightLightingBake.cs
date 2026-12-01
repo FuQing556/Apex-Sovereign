@@ -71,6 +71,8 @@ public static class MarinaNightLightingBake {
         MarinaLandmarkLighting.AddGroundSources(course,fronts.emitters);
         floods.signs=fronts.emitters.ToArray();floods.roadSurface=asphalt;BakeField(floods);floods.BindLighting();
         EditorUtility.SetDirty(floods);
+        MarinaMediaLandmark.Install(course);
+        MarinaTracksideWorkshops.Install(course);
         CircuitReflectionBake.Install(course,false,"MarinaBay");
     }
     static void InstallPromenadeLights(Circuit course,Transform district,Material city,List<Vector4> sources,Vector3[] poles) {
@@ -163,7 +165,7 @@ public static class MarinaNightLightingBake {
         default:return new Color(.67f,.83f,1);
         }
     }
-    static void BakeField(MarinaFloodlights rig) {
+    internal static void BakeField(MarinaFloodlights rig) {
         var lamps=rig.fixtures;
         if(lamps==null || lamps.Length<4)throw new InvalidOperationException("No floodlights in Marina scene.");
         int lutWidth=Mathf.NextPowerOfTwo(lamps.Length);

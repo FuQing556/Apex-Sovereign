@@ -164,7 +164,9 @@ public static class MarinaPlayReview {
                     new(495,"12-Shophouses"),new(1298,"13-Port-service"),new(1184,"14-Passenger-landing"),
                     new(1284,"15-Harbour-sails"),new(1448,"16-Quay-exit"),
                     new(1072,"17-Concert-halls"),new(1376,"18-Observation-wheel"),
-                    new(1084,"19-Twin-shells"),new(980,"20-Bridge-lights")};
+                    new(1084,"19-Twin-shells"),new(980,"20-Bridge-lights"),
+                    new(188,"21-Rotary-works"),new(408,"22-Tideline"),
+                    new(568,"23-Rotor"),new(818,"24-Kingfisher-quay")};
                 stations.Sort((a,b)=>a.index.CompareTo(b.index));
             }
             int sample=MarinaBayCheck.CurrentSample;

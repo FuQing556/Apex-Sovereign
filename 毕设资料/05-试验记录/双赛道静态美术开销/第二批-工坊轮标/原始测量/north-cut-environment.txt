@@ -1,0 +1,15 @@
+utc 2026-12-01T11:46:20.2210887Z
+scene Assets/_Project/Scenes/Ridge.unity
+station 83 north-cut
+GameView target 1350x617
+scene camera Main Camera FOV 60 position (143.850, 14.848, 196.344) rotation (0.0024, 0.8951, -0.0048, 0.4458)
+quality PC; colour space Linear; camera HDR True; target ARGB32 sRGB; near/far 0.3/1000; target MSAA 1
+renderer PC_RPAsset; URP render scale 1; camera post False; vSync setting 0
+unity 6000.6.0f1; OS Windows 11  (10.0.22631)
+graphics Intel(R) Iris(R) Xe Graphics; API Direct3D 11.0 [level 11.1]; VRAM MiB 16246
+cpu 13th Gen Intel(R) Core(TM) i7-13700H; logical cores 20; RAM MiB 32492
+static renderers toggled East creek - hydrology station | North pass - schist cutting | South saddle - timber footbridge
+enabled bounds within frustum East creek - hydrology station | North pass - schist cutting
+Edit Mode. Original race camera, fixed default GR86 chase position, no car, HUD, AI, player, runtime drones or rain spray. Both city states use clear night shaders and identical baked reflection tables. Renderer toggle executed outside timer.
+Each observation times one URP StandardRequest plus optional MSAA resolve and a synchronous one-pixel centre readback. ReadPixels without Apply. Renders submitted serially without presentation. These are wall durations, not GPU timestamps or interactive frame rate.
+3 warm-up pairs per invocation; 12 measured pairs per station; order alternates AB / BA; median and linear-interpolated P95; interval excludes setup and CSV writes.

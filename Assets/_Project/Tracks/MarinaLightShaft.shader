@@ -3,6 +3,7 @@ Shader "Apex/Marina Light Shaft" {
         _Scattering("Light scattering per metre", Vector)=(.024,.026,.033,0)
         _Length("Lit reach in metres", Float)=12
         _Lens("Lens radius / far radius", Range(.01,.5))=.12
+        [HideInInspector] _PatrolStopPlane("Patrol receiving plane", Vector)=(0,1,0,0)
     }
     SubShader {
         Tags { "Queue"="Transparent-20" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" "DisableBatching"="True" }
@@ -14,11 +15,15 @@ Shader "Apex/Marina Light Shaft" {
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
-            #pragma shader_feature_local_fragment _ MARINA_LOW_BEAMS
+            #pragma shader_feature_local_fragment _ MARINA_LOW_BEAMS MARINA_PATROL
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #if defined(MARINA_PATROL)
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareOpaqueTexture.hlsl"
+            #endif
             CBUFFER_START(UnityPerMaterial)
                 float4 _Scattering;
+                float4 _PatrolStopPlane;
                 float _Lens,_Length;
             CBUFFER_END
             float _MarinaRainAmount;
@@ -58,6 +63,68 @@ Shader "Apex/Marina Light Shaft" {
                         scatter+=dot(shape,shape)*cutoff*(1-smoothstep(.28,1,t))/(1+9*t*t);
                     }
                     return half4(_Scattering.rgb*(scatter*visible*.25*_MarinaRainAmount),0);
+                #elif defined(MARINA_PATROL)
+                    float3 hit=eye+ray*opaque;
+                    float3 surfaceNormal=cross(ddy(hit),ddx(hit));
+                    surfaceNormal*=rsqrt(max(1e-12,dot(surfaceNormal,surfaceNormal)));
+                    float3 axis=TransformObjectToWorldDir(float3(0,1,0));
+                    float3 light=0;
+                    float planeEye=dot(eye,_PatrolStopPlane.xyz)+_PatrolStopPlane.w;
+                    float planeRay=dot(ray,_PatrolStopPlane.xyz);
+                    if(opaque<=leave && planeEye+opaque*planeRay>=-.025){
+                        float3 h=origin+dir*opaque;
+                        float t=saturate(h.y+.5);
+                        float radius=.5*lerp(_Lens,1,t);
+                        float rr=dot(h.xz,h.xz)/(radius*radius);
+                        if(rr<1){
+                            float pool=(1-smoothstep(.06,1,rr))/(.75+2.3*t*t);
+                            float facing=abs(dot(surfaceNormal,axis));
+                            // The illuminated receiver keeps its existing markings,
+                            // paint and aggregate. Only pixels inside the pool read colour.
+                            float3 base=SampleSceneColor(GetNormalizedScreenSpaceUV(i.clip));
+                            light=pool*facing*(float3(.089,.086,.080)+min(base,.44)*1.55);
+                        }
+                    }
+                    float end=min(leave,opaque);
+                    if(abs(planeRay)>.0001){
+                        float boundary=-planeEye/planeRay;
+                        if(planeRay<0)end=min(end,boundary);else entry=max(entry,boundary);
+                    }else if(planeEye<0)return 0;
+                    // Integrate only the real conical section. Sampling the full
+                    // bounding box skips the thin part near the lens, especially
+                    // when the camera sees the cone almost side-on.
+                    float span=max(0,end-entry);
+                    float3 start=origin+dir*entry;
+                    float slope=.5*(1-_Lens),r0=.5*_Lens+slope*(start.y+.5),dr=slope*dir.y;
+                    float qa=dot(dir.xz,dir.xz)-dr*dr;
+                    float qb=dot(start.xz,dir.xz)-r0*dr;
+                    float qc=dot(start.xz,start.xz)-r0*r0;
+                    float low=0,high=span;
+                    if(abs(qa)>.0000002){
+                        float disc=qb*qb-qa*qc;
+                        if(disc<0){if(qa>0)high=0;}
+                        else{
+                            float2 roots=(-qb+float2(-1,1)*sqrt(disc))/qa;
+                            float first=min(roots.x,roots.y),last=max(roots.x,roots.y);
+                            if(qa>0){low=max(low,first);high=min(high,last);}
+                            else if(qc>0)low=max(low,last);
+                            else if((qa*span+2*qb)*span+qc>0)high=min(high,first);
+                        }
+                    }else if(abs(qb)>.0000002){
+                        float root=-qc/(2*qb);
+                        if(qb>0)high=min(high,root);else low=max(low,root);
+                    }else if(qc>0)high=0;
+                    entry+=low;
+                    float chord=max(0,high-low);
+                    float tau=0;
+                    [unroll] for(int j=0;j<4;j++){
+                        float3 h=origin+dir*(entry+chord*(j+.5)*.25);
+                        float t=saturate(h.y+.5),radius=.5*lerp(_Lens,1,t);
+                        float scatter=saturate(1-dot(h.xz,h.xz)/(radius*radius));
+                        tau+=scatter*scatter*lerp(1.85,1,t)/(1+3.5*t*t);
+                    }
+                    light+=_Scattering.rgb*(tau*chord*.25)*lerp(1,3.05,_MarinaRainAmount);
+                    return half4(light*(1-smoothstep(118,160,entry)),0);
                 #else
                 // Integrate only the air between the first volume face and the opaque surface.
                 float tau=0;

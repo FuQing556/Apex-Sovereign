@@ -1,0 +1,8 @@
+track,station,landmark,width,height,pairs,off_median_ms,on_median_ms,off_p95_ms,on_p95_ms,paired_delta_median_ms,paired_delta_p95_ms
+Ridge,83,north-cut,1350,617,12,7.1541,7.2895,15.0899,13.8376,-0.3028,3.5826
+Ridge,201,creek-station,1350,617,12,7.8896,7.7122,16.2636,16.1056,-0.0605,2.0731
+Ridge,335,timber-bridge,1350,617,12,10.9911,11.5585,18.1865,14.4337,-0.4377,1.5911
+MarinaBay,188,tyre-works,1350,617,12,10.9075,10.4102,18.1377,14.7707,-0.0943,1.0906
+MarinaBay,402,tideline,1350,617,12,11.2092,11.5548,16.8851,13.2698,-0.1191,1.2159
+MarinaBay,574,rotor,1350,617,12,9.8308,9.4719,18.6383,16.1085,-0.4580,1.1656
+MarinaBay,809,kingfisher,1350,617,12,9.3269,8.6918,16.3520,15.8413,-0.1356,2.4005

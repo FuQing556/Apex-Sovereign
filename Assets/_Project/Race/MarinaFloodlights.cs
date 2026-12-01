@@ -10,6 +10,7 @@ public sealed class MarinaFloodlights : MonoBehaviour {
     public Vector4[] signs;
     public Texture2D irradiance;
     public Texture2D positions;
+    public Texture2D festivalCampaigns;
     public Material roadSurface;
     public Vector4 fieldUV;
     readonly Light[] nearby = new Light[4];
@@ -30,6 +31,7 @@ public sealed class MarinaFloodlights : MonoBehaviour {
             new Vector4(irradiance.width,irradiance.height,1f/stations,media.width):Vector4.zero);
         Shader.SetGlobalTexture("_MarinaLacquerPanels",media?media:Texture2D.blackTexture);
         Shader.SetGlobalTexture("_MarinaLacquerArtwork",images?images:Texture2D.blackTexture);
+        Shader.SetGlobalTexture("_MarinaFestivalCampaigns",festivalCampaigns?festivalCampaigns:Texture2D.blackTexture);
     }
 
     void OnEnable() {
@@ -102,6 +104,7 @@ public sealed class MarinaFloodlights : MonoBehaviour {
     }
 
     void OnDisable() {
+        Shader.SetGlobalTexture("_MarinaFestivalCampaigns",Texture2D.blackTexture);
         Shader.SetGlobalVector("_MarinaLacquerGrid",Vector4.zero);
         Shader.SetGlobalTexture("_MarinaLacquerPanels",Texture2D.blackTexture);
         Shader.SetGlobalTexture("_MarinaLacquerArtwork",Texture2D.blackTexture);

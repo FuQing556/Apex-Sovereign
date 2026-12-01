@@ -1,7 +1,7 @@
 """Bake metre-scale scenery around the actual sampled Ridge centreline. Unity (x,y,z) -> Blender (x,z,y)."""
 from pathlib import Path
 from math import sin,cos,pi,sqrt,atan2
-import re, math, random, collections, json, bpy
+import re, math, random, collections, json, sys, bpy
 import numpy as np
 from mathutils import Vector
 root=Path(__file__).resolve().parents[3]
@@ -138,6 +138,9 @@ for j in range(12):
 for x,y in [(-38,-17),(-38,8),(-38,25)]:
     for z in [.97,1.24,1.51]:
         pole("Service tyre stacks","Pit charcoal",(x,y,z-.11),(x,y,z+.11),.37,20)
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from pass_landmarks import build_pass_landmarks
+build_pass_landmarks(path,ground,river,add,pole)
 assembly=collections.defaultdict(list)
 for (sector,mat),geom in buckets.items():assembly[sector].append((mat,geom))
 for name,items in assembly.items():
@@ -157,6 +160,17 @@ for name,items in assembly.items():
             for j,li in enumerate(face.loop_indices):
                 co=me.vertices[me.loops[li].vertex_index].co
                 uv.data[li].uv=([(0,0),(1,0),(1,1),(0,1)][j] if name.startswith("Forest") else (co.x*.19,co.y*.19))
+    if name.startswith(("East creek -","South saddle -")):
+        for face in me.polygons:
+            if slots[face.material_index]!="Bark":continue
+            points=[me.vertices[i].co for i in face.vertices]
+            edges=[points[(j+1)%len(points)]-p for j,p in enumerate(points)]
+            grain=max(edges,key=lambda v:v.length_squared).normalized()
+            across=face.normal.cross(grain)
+            # World-metre UVs run along the individual beam, including diagonals.
+            for li in face.loop_indices:
+                co=me.vertices[me.loops[li].vertex_index].co
+                uv.data[li].uv=(co.dot(grain)/3.2,co.dot(across)/1.6)
     if name.startswith("Relief"):
         for f in me.polygons:f.use_smooth=True
 # Readable start lettering oriented towards approaching drivers.

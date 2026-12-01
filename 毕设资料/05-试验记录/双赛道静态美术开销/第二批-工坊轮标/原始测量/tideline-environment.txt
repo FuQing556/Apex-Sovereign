@@ -1,0 +1,15 @@
+utc 2026-12-01T11:46:55.4983487Z
+scene Assets/_Project/Scenes/MarinaBay.unity
+station 402 tideline
+GameView target 1350x617
+scene camera Main Camera FOV 60 position (300.759, 2.210, 49.050) rotation (0.0287, -0.7065, 0.0287, 0.7065)
+quality PC; colour space Linear; camera HDR True; target ARGB32 sRGB; near/far 0.15/4100; target MSAA 1
+renderer PC_RPAsset; URP render scale 1; camera post True; vSync setting 0
+unity 6000.6.0f1; OS Windows 11  (10.0.22631)
+graphics Intel(R) Iris(R) Xe Graphics; API Direct3D 11.0 [level 11.1]; VRAM MiB 16246
+cpu 13th Gen Intel(R) Core(TM) i7-13700H; logical cores 20; RAM MiB 32492
+static renderers toggled Rotary tyre works | Kingfisher cold store | Kingfisher painted river wall | TIDELINE architectural reveals and canopy | TIDELINE continuous LED facade | ROTOR architectural reveals and canopy | ROTOR continuous LED facade
+enabled bounds within frustum Kingfisher cold store | Kingfisher painted river wall | TIDELINE architectural reveals and canopy | TIDELINE continuous LED facade | ROTOR architectural reveals and canopy | ROTOR continuous LED facade
+Edit Mode. Original race camera, fixed default GR86 chase position, no car, HUD, AI, player, runtime drones or rain spray. Both city states use clear night shaders and identical baked reflection tables. Renderer toggle executed outside timer.
+Each observation times one URP StandardRequest plus optional MSAA resolve and a synchronous one-pixel centre readback. ReadPixels without Apply. Renders submitted serially without presentation. These are wall durations, not GPU timestamps or interactive frame rate.
+3 warm-up pairs per invocation; 12 measured pairs per station; order alternates AB / BA; median and linear-interpolated P95; interval excludes setup and CSV writes.
