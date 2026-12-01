@@ -8,14 +8,23 @@ namespace Apex {
 public sealed class MarinaWeather : MonoBehaviour {
     const string Preference="Apex.Marina.Rain";
     static readonly int RainId=Shader.PropertyToID("_MarinaRainAmount");
+    static readonly int EconomyId=Shader.PropertyToID("_MarinaEconomyRain");
     static MarinaWeather active;
     public static bool IsRaining { get; private set; }
-    public static bool RainSelected {
-        get=>PlayerPrefs.GetInt(Preference,0)==1;
+    public enum Mode { Clear, RainEconomy, RainDetailed }
+    public static Mode Selected {
+        get=>(Mode)Mathf.Clamp(PlayerPrefs.GetInt(Preference,0),0,(int)Mode.RainDetailed);
         set {
-            PlayerPrefs.SetInt(Preference,value?1:0);
+            PlayerPrefs.SetInt(Preference,(int)value);
             PlayerPrefs.Save();
-            if(active)active.Apply(value);
+            if(active)active.Apply(value!=Mode.Clear);
+        }
+    }
+    public static bool RainSelected {
+        get=>Selected!=Mode.Clear;
+        set {
+            if(!value)Selected=Mode.Clear;
+            else if(Selected==Mode.Clear)Selected=Mode.RainEconomy;
         }
     }
 
@@ -55,8 +64,12 @@ public sealed class MarinaWeather : MonoBehaviour {
     void Apply(bool raining){
         IsRaining=raining;
         Shader.SetGlobalFloat(RainId,raining?1f:0f);
+        Shader.SetGlobalFloat(EconomyId,raining && Selected!=Mode.RainDetailed?1:0);
         if(raining && !showers && !TryGetComponent(out showers))showers=gameObject.AddComponent<MarinaRainEffects>();
-        if(showers)showers.SetRain(raining?1:0);
+        if(showers){
+            if(raining)showers.SetQuality(Selected==Mode.RainDetailed);
+            showers.SetRain(raining?1:0);
+        }
         if(raining && !ambience){
             var clip=Resources.Load<AudioClip>("MarinaRainOnPavement");
             if(clip){
@@ -70,21 +83,25 @@ public sealed class MarinaWeather : MonoBehaviour {
         }
     }
 
-    void Update(){
+    void Update()=>AimSearchlights(Time.timeSinceLevelLoad);
+
+    void AimSearchlights(float seconds){
         // The shaft geometry is centred halfway along the beam. Sweep around
         // the lens at the quay so the bottom end never slides across the quay.
-        float t=Time.timeSinceLevelLoad;
         for(int i=0;i<showLights.Count;i++){
             var lamp=showLights[i];
-            float yaw=17*Mathf.Sin(t*(.135f+.009f*i)+i*1.57f);
-            float pitch=4.5f*Mathf.Sin(t*.22f+i*2.3f);
-            var rotation=Quaternion.AngleAxis(yaw,Vector3.up)*lamp.rest*Quaternion.Euler(pitch,0,0);
+            // Cross the sky on two axes perpendicular to the standing beam.
+            // Keep sweeping even at the widest point of the fan.
+            float phase=seconds*(.57f+.014f*i)+i*1.44f;
+            float tilt=10.5f*Mathf.Cos(phase);
+            float swing=22f*Mathf.Sin(phase);
+            var rotation=lamp.rest*Quaternion.Euler(tilt,0,swing);
             lamp.beam.SetPositionAndRotation(lamp.lens+rotation*Vector3.up*lamp.halfLength,rotation);
         }
     }
 
     void OnDisable(){
-        if(active==this){active=null;IsRaining=false;Shader.SetGlobalFloat(RainId,0);}
+        if(active==this){active=null;IsRaining=false;Shader.SetGlobalFloat(RainId,0);Shader.SetGlobalFloat(EconomyId,0);}
         if(showers)showers.SetRain(0);
         if(ambience)ambience.Stop();
     }

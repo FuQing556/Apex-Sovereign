@@ -478,7 +478,7 @@ public class RaceSession:MonoBehaviour {
         }else speedEffect=0;
         chase.fieldOfView=Mathf.Min(160,baseFov+speedFovGain*speedEffect);
         if(speedBlur)speedBlur.SetStrength(speedEffect);
-        if(airflow)airflow.SetStrength(speedView?airflowByKph.Evaluate(Car.Speed*3.6f):0,airflowWidth);
+        if(airflow)airflow.SetStrength(speedView && !MarinaWeather.IsRaining?airflowByKph.Evaluate(Car.Speed*3.6f):0,airflowWidth);
         if(wind){
             float strength=moving?Mathf.Clamp01(sounds.windByKph.Evaluate(kph)):0;
             float blend=1-Mathf.Exp(-Time.deltaTime/sounds.windResponseSeconds);

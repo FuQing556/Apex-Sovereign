@@ -17,17 +17,18 @@ Shader "Apex/Marina Palm" {
                 Out o;o.p=TransformObjectToWorld(v.pos);
                 // Broad gusts travel along the promenade. Individual pinnae twist
                 // inside that slower bend; the socket at the trunk stays fixed.
-                float2 wind=float2(.86,-.51);
+                float2 wind=float2(.876,-.481);
                 float phase=dot(o.p.xz,wind);
-                float gust=.54*sin(_Time.y*1.19-phase*.085)+.27*sin(_Time.y*.66-phase*.052);
-                float lengthWeight=v.uv.y*v.uv.y;
-                float tip=sin(_Time.y*2.95+phase*.72+o.p.y*.41);
-                float strength=.63+.68*_MarinaRainAmount;
-                o.p.xz+=wind*lengthWeight*strength*(.21+gust+.12*tip);
-                o.p.y+=lengthWeight*strength*(.24*gust+.11*tip*(2*v.uv.x-1));
+                float lengthWeight=v.uv.y*(.45+.55*v.uv.y);
+                float gust=.73*sin(_Time.y*2.05-phase*.11-v.uv.y*.7)
+                           +.25*sin(_Time.y*.89-phase*.052);
+                float tip=sin(_Time.y*3.7+phase*.64+o.p.y*.42);
+                float strength=1.10+.50*_MarinaRainAmount;
+                o.p.xz+=wind*lengthWeight*strength*(.19+gust+.10*tip);
+                o.p.y+=lengthWeight*strength*(.43*gust+.14*tip*(2*v.uv.x-1));
                 o.clip=TransformWorldToHClip(o.p);
                 o.n=TransformObjectToWorldNormal(v.normal);
-                o.n.xz-=wind*lengthWeight*strength*(.14*gust+.09*tip);
+                o.n.xz-=wind*lengthWeight*strength*(.23*gust+.10*tip);
                 o.uv=v.uv;o.ink=v.ink.rgb;return o;
             }
             half4 Frag(Out i):SV_Target {
@@ -41,6 +42,10 @@ Shader "Apex/Marina Palm" {
                 float glint=pow(1-saturate(abs(dot(n,view))),3);
                 float3 spill=MarinaSpill(i.p.xz);
                 float3 colour=leaf.rgb*i.ink*(float3(.42,.55,.66)+spill*1.4+ApexHeadlight(i.p,n));
+                // Light scattered through the thin blade is strongest on a
+                // skylit bend; the opposite blades still fall into silhouette.
+                float skyWrap=saturate(.5+.5*dot(n,float3(-.52,.72,-.46)));
+                colour+=leaf.rgb*i.ink*(skyWrap*skyWrap)*(float3(.22,.35,.39)+.80*spill);
                 colour+=glint*(float3(.018,.038,.05)+spill*.12);
                 return MarinaOutput(colour,i.p);
             }

@@ -4,7 +4,8 @@ namespace Apex {
 // The rim and all 28 level cabins stay in two shared draws, including their tubing.
 public sealed class MarinaObservationWheel : MonoBehaviour {
     public Vector3 axle;
-    public const float Period=480f;
+    // One cabin pitch in a four-second view from the waterfront straight.
+    public const float Period=28f*4f;
     static readonly int Turn=Shader.PropertyToID("_MarinaFlyerTurn");
     static readonly int Axis=Shader.PropertyToID("_MarinaFlyerAxle");
     public void Pose(float elapsed){

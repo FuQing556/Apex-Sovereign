@@ -8,10 +8,18 @@ public sealed partial class OnlineLobby {
     enum SettingsSection { Drive, Keys, Camera, Media }
     Button marinaWeatherButton;
     void CycleMarinaWeather(){
-        MarinaWeather.RainSelected=!MarinaWeather.RainSelected;
+        MarinaWeather.Selected=MarinaWeather.Selected switch {
+            MarinaWeather.Mode.Clear=>MarinaWeather.Mode.RainEconomy,
+            MarinaWeather.Mode.RainEconomy=>MarinaWeather.Mode.RainDetailed,
+            _=>MarinaWeather.Mode.Clear
+        };
         RefreshMarinaWeather();
     }
-    void RefreshMarinaWeather()=>Caption(marinaWeatherButton,MarinaWeather.RainSelected?"滨海湾天气  ·  雨夜":"滨海湾天气  ·  晴夜");
+    void RefreshMarinaWeather()=>Caption(marinaWeatherButton,MarinaWeather.Selected switch {
+        MarinaWeather.Mode.RainEconomy=>"滨海湾天气  ·  雨夜（轻量）",
+        MarinaWeather.Mode.RainDetailed=>"滨海湾天气  ·  雨夜（精细）",
+        _=>"滨海湾天气  ·  晴夜"
+    });
     RectTransform bindingGroup,cameraGroup,keyDialog;
     Button bindingTab,cameraTab,confirmBinding,cancelBinding,restoreBindings;
     Button[] bindingButtons;

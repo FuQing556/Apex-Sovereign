@@ -34,6 +34,7 @@ Shader "Apex/Marina Night" {
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "MarinaLighting.hlsl"
             #include "MarinaMediaReflection.hlsl"
+            float _MarinaEconomyRain;
             #include "MarinaSignalPulse.hlsl"
             #if defined(MARINA_FLYER)
             #include "MarinaFlyerMotion.hlsl"
@@ -211,20 +212,25 @@ Shader "Apex/Marina Night" {
                     float3 reflected=reflect(-eye,coatNormal);
                     float3 skyline=GlossyEnvironmentReflection(reflected,p,roughness,1,GetNormalizedScreenSpaceUV(i.clip));
                     col+=skyline*(.025+.74*fres)*lerp(.12,.88,waterFilm);
-                    if(waterFilm>.035 && _MediaSources_TexelSize.z>4){
+                    bool economy=_MarinaEconomyRain>.5;
+                    if(waterFilm>(economy?.15:.035) && _MediaSources_TexelSize.z>4){
                         int cell=min((int)(i.uv.y/4450.0*_MediaSources_TexelSize.z),(int)_MediaSources_TexelSize.z-1);
                         float mip=lerp(6.3,3.6,waterFilm)+.80*farRoad;
-                        float3 signage=MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,0,p,reflected,mip)
-                            +MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,3,p,reflected,mip);
+                        float3 signage=MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,0,p,reflected,mip);
+                        if(!economy)signage+=MarinaReflectedMedia(_MediaSources,TEXTURE2D_ARGS(_Artwork,sampler_Artwork),cell,3,p,reflected,mip);
                         col+=signage*(.13+.92*fres)*waterFilm*waterFilm;
                     }
                     if(_MarinaLampCount>0) {
                         int id=(int)floor(i.uv.y/32);
                         float3 sheen=0;
-                        [unroll] for(int k=-2;k<=2;k++)
+                        [unroll] for(int k=-1;k<=1;k++)
                             sheen+=MarinaGlint(MarinaEmitter(id+k,0),p,lens,tangent,waterFilm,1-exposed);
-                        sheen+=MarinaGlint(MarinaEmitter(id,1),p,lens,tangent,waterFilm,1-exposed);
-                        sheen+=MarinaGlint(MarinaEmitter(id,2),p,lens,tangent,waterFilm,1-exposed);
+                        if(!economy){
+                            sheen+=MarinaGlint(MarinaEmitter(id-2,0),p,lens,tangent,waterFilm,1-exposed);
+                            sheen+=MarinaGlint(MarinaEmitter(id+2,0),p,lens,tangent,waterFilm,1-exposed);
+                            sheen+=MarinaGlint(MarinaEmitter(id,1),p,lens,tangent,waterFilm,1-exposed);
+                            sheen+=MarinaGlint(MarinaEmitter(id,2),p,lens,tangent,waterFilm,1-exposed);
+                        }
                         col+=sheen*(.25+.80*fres)*lerp(.48,.93,waterFilm)*(.45+.55*sun);
                     }
                     // Keep large grazing highlights below the luminance of the nearby

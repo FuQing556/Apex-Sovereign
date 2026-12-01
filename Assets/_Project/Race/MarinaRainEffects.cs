@@ -1,4 +1,6 @@
 using UnityEngine;
+using Unity.Collections;
+using Unity.Profiling;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
@@ -6,9 +8,10 @@ using UnityEngine.SceneManagement;
 namespace Apex {
 [DefaultExecutionOrder(180), RequireComponent(typeof(Circuit))]
 public sealed class MarinaRainEffects : MonoBehaviour {
-    const int Columns=17, DropsPerCell=12;
-    const float CellWidth=4f;
-    struct Column { public bool valid; public Vector2Int cell; public float height; }
+    const int Columns=11;
+    const float CellWidth=5f;
+    static readonly ProfilerMarker UpdateCost=new("Apex.Marina.RainUpdate");
+    struct Column { public bool valid; public Vector2Int cell; public Color32 sample; }
     struct TyreTrail {
         public RaceCar car;
         public int generation;
@@ -16,16 +19,20 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         public float carry;
     }
     readonly Column[] columns=new Column[Columns*Columns];
-    readonly float[] heights=new float[Columns*Columns];
+    readonly Color32[] fallbackPixels=new Color32[Columns*Columns];
     readonly RaycastHit[] hits=new RaycastHit[12];
     readonly TyreTrail[] tyreTrails=new TyreTrail[16];
     static readonly int[] LampIds={Shader.PropertyToID("_RainLampA"),Shader.PropertyToID("_RainLampB"),Shader.PropertyToID("_RainLampC")};
     readonly System.Random random=new System.Random(7919);
 
     Transform volume;
-    Mesh rainMesh,ringMesh;
+    readonly Mesh[] fields=new Mesh[2];
+    Mesh ringMesh,sprayMesh;
+    MeshFilter fieldFilter;
     Material rain,water;
-    Texture2D shelter;
+    Texture2D shelter,localShelter;
+    Vector2 groundOrigin;
+    float groundCell;
     Texture2D wearSurvey;
     ParticleSystem splashes,spray;
     Camera view;
@@ -37,9 +44,21 @@ public sealed class MarinaRainEffects : MonoBehaviour {
     Vector3 lastView;
     Quaternion lastRotation;
     static readonly int PreviousToCurrent=Shader.PropertyToID("_RainPreviousToCurrent");
-    const float Exposure=.022f;
+    const float Exposure=.016f;
     Vector2Int firstCell;
-    bool validGrid,validView;
+    bool validGrid,validView,detailed,filling;
+    int splashDirection;
+
+    public void SetQuality(bool full){
+        if(detailed==full)return;
+        detailed=full;
+        if(fieldFilter)SelectField();
+    }
+    void SelectField(){
+        int index=detailed?1:0;
+        if(!fields[index])fields[index]=MakeDrops(detailed?9:5);
+        fieldFilter.sharedMesh=fields[index];
+    }
 
     public void SetRain(float intensity) {
         amount=Mathf.Clamp01(intensity);
@@ -74,35 +93,51 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         var waterShader=Resources.Load<Shader>("MarinaWaterDrops");
         if(!fieldShader || !waterShader){Debug.LogError("Missing Marina Bay precipitation shaders.",this);enabled=false;return;}
         rain=new Material(fieldShader){name="Marina falling rain"};
-        rain.SetVector("_RainVelocity",new Vector4(2.15f,-10.2f,-1.18f,Exposure));
+        rain.SetVector("_RainVelocity",new Vector4(4.8f,-11f,-3.8f,Exposure));
         water=new Material(waterShader){name="Marina surface water"};
         var pipeline=GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
         water.SetFloat("_RainSoftDepth",pipeline && pipeline.supportsCameraDepthTexture?1:0);
         water.SetFloat("_RainRoadHeight",roadY);
         var node=new GameObject("Marina rain volume");
         volume=node.transform;volume.SetParent(transform,false);
-        rainMesh=MakeDrops();
-        node.AddComponent<MeshFilter>().sharedMesh=rainMesh;
+        fieldFilter=node.AddComponent<MeshFilter>();SelectField();
         var renderer=node.AddComponent<MeshRenderer>();
         renderer.sharedMaterial=rain;ConfigureRenderer(renderer);
-        shelter=new Texture2D(Columns,Columns,TextureFormat.RFloat,false,true){
-            name="Local rain landing heights",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+        shelter=Resources.Load<Texture2D>("MarinaRainGround");
+        var map=MarinaRainMap.SurveyBounds(circuit.mapCenterline);
+        if(shelter && shelter.isReadable && shelter.format==TextureFormat.RGBA32 && shelter.width==map.width && shelter.height==map.height){
+            groundCell=MarinaRainMap.Cell;
+            groundOrigin=new Vector2(map.x,map.y)*groundCell;
+            SetMapRegion(shelter);
+        }else{
+            localShelter=new Texture2D(Columns,Columns,TextureFormat.RGBA32,false,true){
+                name="Local rain landing heights",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+            shelter=localShelter;groundCell=CellWidth;
+        }
         rain.SetTexture("_RainShelter",shelter);
         ringMesh=new Mesh{name="Horizontal raindrop impact"};
         ringMesh.vertices=new[]{new Vector3(-.5f,0,-.5f),new Vector3(-.5f,0,.5f),new Vector3(.5f,0,.5f),new Vector3(.5f,0,-.5f)};
         ringMesh.uv=new[]{Vector2.zero,Vector2.up,Vector2.one,Vector2.right};
         ringMesh.triangles=new[]{0,1,2,0,2,3};
+        // A soft sheet with its leading lip at the contact patch. A planar
+        // strip has no hard silhouette ridge when seen across an AI car's wake.
+        // The particle's local z follows the travelled path, including in reverse.
+        sprayMesh=new Mesh{name="Trailing wheel water sheet"};
+        sprayMesh.vertices=new[]{new Vector3(-.50f,.35f,-1),new Vector3(.64f,.35f,-1),
+                                 new Vector3(-.28f,0,.12f),new Vector3(.28f,0,.12f)};
+        sprayMesh.uv=new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one};
+        sprayMesh.triangles=new[]{0,2,1,1,2,3};
         splashes=MakeEmitter("Raindrop impacts",true);
         spray=MakeEmitter("Wheel water spray",false);
         session=FindAnyObjectByType<RaceSession>();
     }
 
-    static Mesh MakeDrops(){
-        int count=Columns*Columns*DropsPerCell;
+    static Mesh MakeDrops(int dropsPerCell){
+        int count=Columns*Columns*dropsPerCell;
         var positions=new Vector3[count*4];var uv=new Vector2[count*4];var indices=new int[count*6];
         var corners=new[]{new Vector2(-1,-.5f),new Vector2(-1,.5f),new Vector2(1,.5f),new Vector2(1,-.5f)};
         int quad=0;
-        for(int z=0;z<Columns;z++)for(int x=0;x<Columns;x++)for(int k=0;k<DropsPerCell;k++,quad++){
+        for(int z=0;z<Columns;z++)for(int x=0;x<Columns;x++)for(int k=0;k<dropsPerCell;k++,quad++){
             int i=quad*4,t=quad*6;
             for(int a=0;a<4;a++){positions[i+a]=new Vector3(x,k,z);uv[i+a]=corners[a];}
             indices[t]=i;indices[t+1]=i+1;indices[t+2]=i+2;indices[t+3]=i;indices[t+4]=i+2;indices[t+5]=i+3;
@@ -121,10 +156,11 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         var node=new GameObject(label);node.transform.SetParent(volume,false);
         var ps=node.AddComponent<ParticleSystem>();ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
         var main=ps.main;main.simulationSpace=ParticleSystemSimulationSpace.World;main.playOnAwake=false;
+        main.startSize3D=!rings;main.startRotation3D=!rings;
         main.maxParticles=rings?100:640;main.startLifetime=1;main.cullingMode=ParticleSystemCullingMode.AlwaysSimulate;
         var rate=ps.emission;rate.enabled=false;var shape=ps.shape;shape.enabled=false;
         var size=ps.sizeOverLifetime;size.enabled=true;
-        size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.Linear(0,rings?.23f:.42f,1,rings?1.22f:1.55f));
+        size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.Linear(0,rings?.23f:.86f,1,1.22f));
         var gradient=new Gradient();
         gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(Color.white,1)},
             new[]{new GradientAlphaKey(rings?.75f:.30f,0),new GradientAlphaKey(1,.16f),new GradientAlphaKey(0,1)});
@@ -132,34 +168,40 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         var renderer=node.GetComponent<ParticleSystemRenderer>();renderer.sharedMaterial=water;
         if(rings){renderer.renderMode=ParticleSystemRenderMode.Mesh;renderer.mesh=ringMesh;renderer.alignment=ParticleSystemRenderSpace.World;}
         else{
-            renderer.renderMode=ParticleSystemRenderMode.Billboard;renderer.sortMode=ParticleSystemSortMode.Distance;
-            renderer.pivot=new Vector3(0,.13f,0);
+            renderer.renderMode=ParticleSystemRenderMode.Mesh;renderer.mesh=sprayMesh;
+            renderer.alignment=ParticleSystemRenderSpace.World;renderer.sortMode=ParticleSystemSortMode.Distance;
         }
         var props=new MaterialPropertyBlock();props.SetFloat("_RainRipple",rings?1:0);renderer.SetPropertyBlock(props);
         ConfigureRenderer(renderer);ps.Play(false);return ps;
     }
 
-    float ReadHeight(Vector2Int cell){
-        var position=new Vector3((cell.x+.5f)*CellWidth,roadY+220,(cell.y+.5f)*CellWidth);
-        int count=physicsScene.Raycast(position,Vector3.down,hits,230,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
-        float highest=roadY-4.1f;
-        for(int i=0;i<count;i++)if(!hits[i].rigidbody && hits[i].normal.y>.2f)highest=Mathf.Max(highest,hits[i].point.y);
-        return highest;
+    void SetMapRegion(Texture2D map){
+        rain.SetVector("_RainShelterUV",new Vector4(groundOrigin.x,groundOrigin.y,1/(groundCell*map.width),1/(groundCell*map.height)));
     }
 
     void UpdateShelter(Vector3 position){
         var origin=new Vector2Int(Mathf.FloorToInt(position.x/CellWidth)-Columns/2,Mathf.FloorToInt(position.z/CellWidth)-Columns/2);
-        if(validGrid && origin==firstCell)return;
+        if(validGrid && origin==firstCell && !filling)return;
+        rain.SetVector("_RainGrid",new Vector4(origin.x,origin.y,CellWidth,roadY));
         firstCell=origin;validGrid=true;
+        if(!localShelter)return;
+        // Legacy / missing survey: keep uncovered columns hidden until this
+        // small rolling cache can fill them, even after a camera teleport.
+        int budget=12;filling=false;
         for(int z=0;z<Columns;z++)for(int x=0;x<Columns;x++){
             var cell=origin+new Vector2Int(x,z);
             int row=(cell.y%Columns+Columns)%Columns,col=(cell.x%Columns+Columns)%Columns;
             ref Column cached=ref columns[row*Columns+col];
-            if(!cached.valid || cached.cell!=cell)cached=new Column{valid=true,cell=cell,height=ReadHeight(cell)};
-            heights[z*Columns+x]=cached.height;
+            if(!cached.valid || cached.cell!=cell){
+                if(budget==0){fallbackPixels[z*Columns+x]=new Color32(255,255,0,255);filling=true;continue;}
+                budget--;
+                var p=new Vector3((cell.x+.5f)*CellWidth,0,(cell.y+.5f)*CellWidth);
+                cached=new Column{valid=true,cell=cell,sample=MarinaRainMap.Survey(physicsScene,gameObject.scene,hits,p,roadY,wearSurvey)};
+            }
+            fallbackPixels[z*Columns+x]=cached.sample;
         }
-        shelter.SetPixelData(heights,0);shelter.Apply(false,false);
-        rain.SetVector("_RainGrid",new Vector4(origin.x,origin.y,CellWidth,roadY));
+        groundOrigin=new Vector2(origin.x,origin.y)*CellWidth;
+        localShelter.SetPixelData(fallbackPixels,0);localShelter.Apply(false,false);SetMapRegion(localShelter);
     }
 
     void LightPoles(Vector3 position){
@@ -177,30 +219,61 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         }
     }
 
-    void RoadImpacts(float dt,Vector3 pos){
-        var ahead=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up).normalized;
-        var across=Vector3.Cross(Vector3.up,ahead);
-        splashCarry+=dt*180*amount;
-        int n=Mathf.FloorToInt(splashCarry);splashCarry-=n;
-        for(int i=0;i<n;i++){
-            float d=Range(1.5f,25);
-            var site=pos+ahead*d+across*Range(-1,1)*(2+d*.65f);
-            // Query each impact, so kerbs and the bridge meet the actual splash.
-            // A car or dry obstacle above the road intercepts it before it reaches the asphalt.
-            site.y=roadY+24;
-            if(!physicsScene.Raycast(site,Vector3.down,out var hit,32,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore) ||
-               hit.normal.y<.75f || !hit.collider.TryGetComponent<TyreSurface>(out var surface) ||
-               (surface.cover!=RoadCover.Asphalt && surface.cover!=RoadCover.Kerb))continue;
-            // The road collider carries the same lateral / lap-metre UV as the
-            // visible asphalt. Pooled water supports a ripple; draining stone
-            // only throws a small, short-lived crown.
-            float basin=.35f;
-            if(wearSurvey && wearSurvey.isReadable && hit.collider is MeshCollider){
-                Vector2 uv=hit.textureCoord;
-                basin=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.27f,.75f,wearSurvey.GetPixelBilinear(uv.x,uv.y/4450f).b));
+    bool RoadPoint(float x,float z,NativeArray<Color32> pixels,int width,int height,out float y,out Vector3 normal,out float basin){
+        float u=(x-groundOrigin.x)/groundCell-.5f,v=(z-groundOrigin.y)/groundCell-.5f;
+        int col=Mathf.FloorToInt(u),row=Mathf.FloorToInt(v);
+        y=0;normal=Vector3.up;basin=0;
+        if(col<0 || row<0 || col>=width-1 || row>=height-1)return false;
+        int i=row*width+col;u-=col;v-=row;
+        Color32 a=pixels[i],b=pixels[i+1],c=pixels[i+width],d=pixels[i+width+1];
+        // Only interpolate continuous pieces of roadway. Never bridge across
+        // a kerb, shelter or barrier with a fictitious water surface.
+        if(a.b==0 || b.b==0 || c.b==0 || d.b==0)return false;
+        float ha=a.r+a.g/256f,hb=b.r+b.g/256f,hc=c.r+c.g/256f,hd=d.r+d.g/256f;
+        float slopeX=Mathf.Lerp(hb-ha,hd-hc,v),slopeZ=Mathf.Lerp(hc-ha,hd-hb,u);
+        if(Mathf.Max(Mathf.Abs(slopeX),Mathf.Abs(slopeZ))>groundCell*.5f)return false;
+        y=roadY-16+Mathf.Lerp(Mathf.Lerp(ha,hb,u),Mathf.Lerp(hc,hd,u),v);
+        normal=new Vector3(-slopeX,groundCell,-slopeZ).normalized;
+        basin=(Mathf.Lerp(Mathf.Lerp(a.b,b.b,u),Mathf.Lerp(c.b,d.b,u),v)-1)/254;
+        return true;
+    }
+
+    readonly BoxCollider[] sourceBodies=new BoxCollider[4];
+    readonly RaceCar[] sourceCars=new RaceCar[4];
+    readonly Bounds[] vehicleFootprints=new Bounds[4];
+    int CollectFootprints(){
+        if(!session)return 0;
+        int count=session.Grid!=null?Mathf.Min(4,session.Grid.entries.Length):1;
+        int n=0;
+        for(int i=0;i<count;i++){
+            var car=session.Grid!=null?session.Grid.entries[i].car:session.Car;
+            if(!car)continue;
+            if(sourceCars[i]!=car){
+                sourceCars[i]=car;sourceBodies[i]=car.GetComponent<BoxCollider>();
             }
+            if(sourceBodies[i])vehicleFootprints[n++]=sourceBodies[i].bounds;
+        }
+        return n;
+    }
+    bool BelowCar(float x,float z,int count){
+        for(int i=0;i<count;i++){
+            var b=vehicleFootprints[i];
+            if(Mathf.Abs(x-b.center.x)<b.extents.x && Mathf.Abs(z-b.center.z)<b.extents.z)return true;
+        }
+        return false;
+    }
+    void RoadImpacts(float dt,Vector3 pos){
+        splashCarry+=dt*(detailed?144:72)*amount;
+        int n=Mathf.FloorToInt(splashCarry);splashCarry-=n;
+        if(n==0)return;
+        var pixels=shelter.GetPixelData<Color32>(0);int width=shelter.width,height=shelter.height;
+        int cars=CollectFootprints();
+        for(int i=0;i<n;i++){
+            float angle=((splashDirection++ & 7)+Range(0,1))*(Mathf.PI*.25f),radius=Range(2,21);
+            float x=pos.x+Mathf.Cos(angle)*radius,z=pos.z+Mathf.Sin(angle)*radius;
+            if(BelowCar(x,z,cars) || !RoadPoint(x,z,pixels,width,height,out float y,out var normal,out float basin))continue;
             var emit=new ParticleSystem.EmitParams{
-                position=hit.point+hit.normal*.022f,velocity=Vector3.zero,rotation3D=Quaternion.FromToRotation(Vector3.up,hit.normal).eulerAngles,
+                position=new Vector3(x,y,z)+normal*.022f,velocity=Vector3.zero,rotation3D=Quaternion.FromToRotation(Vector3.up,normal).eulerAngles,
                 startSize=Range(.10f,.26f)*Mathf.Lerp(.74f,1.22f,basin),
                 startLifetime=Range(.14f,.24f)*Mathf.Lerp(.73f,1.4f,basin),
                 startColor=new Color(basin,Range(0,1),1,Range(.30f,.63f)*amount)};
@@ -209,33 +282,41 @@ public sealed class MarinaRainEffects : MonoBehaviour {
     }
 
     void WheelSpray(RaceCar car,int slot,float dt,Vector3 observer){
-        if(!car || !car.Chassis || (car.transform.position-observer).sqrMagnitude>74*74){
+        float distanceSq=car?(car.transform.position-observer).sqrMagnitude:float.MaxValue;
+        const float far=58;
+        if(!car || !car.Chassis || distanceSq>far*far){
             for(int i=0;i<4;i++)tyreTrails[slot*4+i]=default;
             return;
         }
+        float emission=(detailed?45:28)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(16,far,Mathf.Sqrt(distanceSq))));
+        var velocityWS=car.VisualVelocity;var carRight=car.transform.right;
         for(int wheel=0;wheel<4;wheel++){
             ref TyreTrail trail=ref tyreTrails[slot*4+wheel];
             if(!car.TyreContact(wheel,out var contact,out var point,out var normal,out _) ||
                (contact.cover!=RoadCover.Asphalt && contact.cover!=RoadCover.Kerb)){trail=default;continue;}
-            var velocity=Vector3.ProjectOnPlane(car.VisualVelocity,normal);
+            var velocity=Vector3.ProjectOnPlane(velocityWS,normal);
             float speed=velocity.magnitude;
             float wet=amount*Mathf.SmoothStep(0,1,Mathf.InverseLerp(3,30,speed));
             if(trail.car!=car || trail.generation!=car.ResetGeneration || (trail.last-point).sqrMagnitude>Mathf.Pow(1.2f+speed*dt*2,2)){
-                trail=new TyreTrail{car=car,generation=car.ResetGeneration,last=point};
+                trail=new TyreTrail{car=car,generation=car.ResetGeneration,last=point,carry=Mathf.Repeat((wheel+.5f)*.37f+slot*.19f,1)};
             }
-            float budget=dt*60*wet;
+            float budget=dt*emission*wet;
             float total=trail.carry+budget;int count=Mathf.FloorToInt(total);
-            var outward=Vector3.ProjectOnPlane(car.transform.right*(wheel%2==0?-1:1),normal).normalized;
+            if(count==0){trail.carry=total;trail.last=point;continue;}
+            var outward=Vector3.ProjectOnPlane(carRight*(wheel%2==0?-1:1),normal).normalized;
+            float spacing=speed/Mathf.Max(emission*wet,7);
+            float length=Mathf.Clamp(2.24f*spacing,1.05f,3.45f);
+            var travel=Quaternion.LookRotation(velocity,normal);
             for(int j=0;j<count;j++){
                 float fraction=(j+1-trail.carry)/budget;
-                bool spatter=random.Next(6)==0;
-                var wakeVelocity=velocity*Range(.035f,.13f)+outward*Range(.8f,3.2f)*wet+normal*Range(.48f,2.30f)*wet;
+                var wakeVelocity=velocity*Range(.055f,.15f)+outward*Range(.6f,2.65f)*wet+normal*Range(.38f,1.50f)*wet;
                 float age=(1-fraction)*dt;
+                var ribbon=travel*Quaternion.Euler(0,Range(-8,8),Range(-47,47));
                 var e=new ParticleSystem.EmitParams{
-                    position=Vector3.Lerp(trail.last,point,fraction)+normal*.10f+outward*.045f+wakeVelocity*age,
-                    velocity=wakeVelocity,startLifetime=(spatter?Range(.16f,.29f):Range(.31f,.60f))-age,
-                    startSize=(spatter?Range(.16f,.32f):Range(.42f,.80f))*(.55f+.86f*wet),rotation=Range(-40,40),
-                    startColor=new Color(spatter?0:1,Range(0,1),1,Range(.18f,.34f)*wet)};
+                    position=Vector3.Lerp(trail.last,point,fraction)+normal*.13f+outward*Range(-.05f,.13f)+wakeVelocity*age,
+                    velocity=wakeVelocity,startLifetime=Range(.23f,.39f)-age,
+                    startSize3D=new Vector3(Range(.63f,1.0f),Range(.35f,.81f),length*Range(.86f,1.12f)),
+                    rotation3D=ribbon.eulerAngles,startColor=new Color(1,Range(0,1),1,Range(.15f,.23f)*wet)};
                 spray.Emit(e,1);
             }
             trail.last=point;trail.carry=total-count;
@@ -259,6 +340,7 @@ public sealed class MarinaRainEffects : MonoBehaviour {
 
     void LateUpdate(){
         if(amount<=0)return;
+        using var sample=UpdateCost.Auto();
         if(!volume){Prepare();if(!volume)return;}
         if(!view || !view.isActiveAndEnabled)view=Camera.main;
         if(!view){volume.gameObject.SetActive(false);validView=false;return;}
@@ -287,8 +369,10 @@ public sealed class MarinaRainEffects : MonoBehaviour {
     }
 
     void OnDestroy(){
-        if(rainMesh)Destroy(rainMesh);if(ringMesh)Destroy(ringMesh);
-        if(rain)Destroy(rain);if(water)Destroy(water);if(shelter)Destroy(shelter);
+        foreach(var field in fields)if(field)Destroy(field);
+        if(ringMesh)Destroy(ringMesh);
+        if(sprayMesh)Destroy(sprayMesh);
+        if(rain)Destroy(rain);if(water)Destroy(water);if(localShelter)Destroy(localShelter);
         if(volume)Destroy(volume.gameObject);
     }
 }
