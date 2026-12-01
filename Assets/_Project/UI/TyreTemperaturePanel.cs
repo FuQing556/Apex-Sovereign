@@ -16,11 +16,12 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
     [SerializeField] Color cold = new Color32(110,191,255,255), warm = new Color32(99,226,185,255),
         hot = new Color32(255,180,77,255), overheated = new Color32(255,88,81,255);
     readonly int[] displayed = new int[4];
+    readonly RaceHudRail[] heat=new RaceHudRail[4];
 
     public const int InstrumentWidth=228,InstrumentHeight=161;
     public void FitInstruments(){
         var title=transform.Find("标题").GetComponent<Text>();
-        title.text="胎面温度  °C";title.fontSize=17;title.fontStyle=FontStyle.Normal;
+        title.text="胎温  °C";title.fontSize=19;title.fontStyle=FontStyle.Bold;
         DaylightUI.Place(title,0,1,13,-4,121,28);
         DaylightUI.Place(status,1,1,-13,-4,84,28);status.fontSize=16;
         title.verticalOverflow=status.verticalOverflow=VerticalWrapMode.Overflow;
@@ -39,9 +40,13 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
             DaylightUI.Place(label,0,1,x,-top,70,22);
             DaylightUI.Place(value,0,1,x,-top-21,70,34);
             label.fontSize=16;value.fontSize=27;
-            label.fontStyle=value.fontStyle=FontStyle.Normal;
+            label.fontStyle=FontStyle.Normal;value.fontStyle=FontStyle.Bold;
             label.verticalOverflow=value.verticalOverflow=VerticalWrapMode.Overflow;
             label.alignment=value.alignment=left?TextAnchor.MiddleRight:TextAnchor.MiddleLeft;
+            var rail=new GameObject("轮胎热量",typeof(RectTransform),typeof(RaceHudRail)).GetComponent<RaceHudRail>();
+            rail.transform.SetParent(diagram,false);rail.raycastTarget=false;
+            DaylightUI.Place(rail,0,1,left?37:153,-top-56,38,3);
+            heat[i]=rail;
         }
     }
     public void Dock(RectTransform neighbour,bool below){
@@ -60,6 +65,7 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
             displayed[i]=int.MinValue;
             if(measured)continue;
             var wheel=wheels[i];wheel.reading.text="—";wheel.reading.color=Color.gray;wheel.tread.color=Color.gray;
+            if(heat[i])heat[i].Set(0,3,Color.gray);
             wheel.tread.rectTransform.localRotation=Quaternion.identity;
         }
         status.text=measured?"":"未采集";
@@ -89,6 +95,7 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
             if(c>=setup.overheatC)overheatMask|=1<<i;
             var wheel=wheels[i];
             var tint=Tint(c,setup);
+            if(heat[i])heat[i].Set(Mathf.Lerp(.12f,1,Mathf.InverseLerp(setup.ambientC,setup.overheatC,c)),3,tint);
             wheel.tread.color=tint;
             wheel.tread.rectTransform.localRotation=Quaternion.Euler(0,0,-steer[i]);
             wheel.reading.color=Color.Lerp(tint,Color.white,.23f);
@@ -101,7 +108,7 @@ public sealed class TyreTemperaturePanel : MonoBehaviour {
                 1=>"左前过热",2=>"右前过热",4=>"左后过热",8=>"右后过热",
                 3=>"前轮过热",12=>"后轮过热",15=>"四轮过热",_=>"多轮过热"
             };
-        }else status.text=highest>=setup.hotTyreC?"高温":highest<setup.warmTyreC?"冷胎":"";
+        }else status.text=highest>=setup.hotTyreC?"高温":highest<setup.warmTyreC?"冷胎":"工作温度";
         status.color=Tint(highest,setup);
     }
 }

@@ -197,7 +197,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
         coach.SetActive(false);
     }
     public void ReportTurn(RouteNotes.Call call){
-        QuietCoach();advice.text=call.text;coach.SetActive(true);hideCoach=Time.unscaledTime+3.4f;
+        QuietCoach();turnArrow.SetTurn(call.right);advice.text=call.text;coach.SetActive(true);hideCoach=Time.unscaledTime+3.4f;
         if(CoachMode==2)speech=StartCoroutine(Say(call.clips));
     }
     System.Collections.IEnumerator Say(string[] words){
@@ -223,6 +223,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
     }
     void SetMapView(bool follow){
         map.SetFollow(follow);
+        mapTitle.text=follow?"局部路线":"全程路线";
         mapTitle.rectTransform.parent.localScale=Vector3.one*(follow?1.14f:1f);
         mapViewLabel.text=follow?"小地图　跟车 · 车头向上":"小地图　全图 · 北向上";
         mapOrientation.text=follow?"车头向上":"北向上";
@@ -234,8 +235,8 @@ public sealed partial class SessionPanel : MonoBehaviour {
     void ApplyKeyLegends(){
         for(int i=0;i<keyOrder.Length;i++){
             var legend=keyLegends[i];var action=keyOrder[i];
-            legend.text=KeyName(action)+(action==DrivingAction.Handbrake?"·手刹":"");
-            legend.resizeTextForBestFit=true;legend.resizeTextMinSize=10;legend.resizeTextMaxSize=i==4?18:21;
+            legend.text=KeyName(action);
+            legend.resizeTextForBestFit=true;legend.resizeTextMinSize=11;legend.resizeTextMaxSize=21;
         }
     }
     public void RefreshBindings(CarSpec car){
@@ -285,18 +286,18 @@ public sealed partial class SessionPanel : MonoBehaviour {
         for(int i=0;i<keyCaps.Length;i++){
             bool down=(mask&(1<<i))!=0;
             var active=i==4?raceGold:i==3?new Color32(252,136,113,255):raceAqua;
-            keyCaps[i].color=down?active:raceInk;
-            keyLegends[i].color=down?raceInk:raceWhite;
+            Face(keyCaps[i],down?ribbon:slate,down?active:Color.white);
+            keyLegends[i].color=down?raceInk:raceWhite;commandNames[i].color=down?raceInk:quietWhite;
         }
     }
     public void BindOpponent(RaceGhost opponent){
         map.Ghost=opponent;
         mapKey.gameObject.SetActive(opponent);
         var frame=(RectTransform)mapTitle.transform.parent;
-        frame.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,opponent?155:132);
+        frame.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,opponent?177:151);
         if(opponent){
             mapKey.text="幽灵  "+opponent.Recording.title;
-            Place(mapKey,topLeft,12,-125,186,25);
+            Place(mapKey,topLeft,13,-148,201,23);
             mapKey.alignment=TextAnchor.MiddleLeft;mapKey.resizeTextForBestFit=true;
             mapKey.resizeTextMinSize=14;mapKey.resizeTextMaxSize=16;
         }
@@ -313,7 +314,7 @@ public sealed partial class SessionPanel : MonoBehaviour {
         launchLabel.text="开始计时赛";
     }
     public void Drive(RaceCar car,Circuit c,RoadLayout layout,string name,Color paint,bool online=false){
-        map.Bind(car,c,layout,paint);mapTitle.text=name;
+        map.Bind(car,c,layout,paint);mapTitle.text=map.FollowCar?"局部路线":"全程路线";
         instrumentCar=null;
         raceTrackName=name;
         ResetRaceReadouts();
@@ -358,6 +359,15 @@ public sealed partial class SessionPanel : MonoBehaviour {
             sessionTitle.text=Clock(elapsed-lapStart);
             sessionData.text=$"圈  {lap} / {circuit.laps}     门  {next+1} / {circuit.gates.Length}";
             lapData.text=$"最佳  {Clock(best)}     上圈  {(last>0?Clock(last):"—")}";
+            clockRail.Set((float)next/Mathf.Max(1,circuit.gates.Length),circuit.gates.Length,raceAqua);
+        }
+        if(keys.gameObject.activeSelf){
+            var controls=car.AppliedCommand;
+            commandRails[0].Set(controls.reverse?0:controls.throttle,1,raceAqua);
+            commandRails[1].Set(-controls.steer,1,raceAqua);
+            commandRails[2].Set(controls.steer,1,raceAqua);
+            commandRails[3].Set(controls.reverse?Mathf.Max(controls.brake,controls.throttle):controls.brake,1,warningRed);
+            commandRails[4].Set(controls.hand,1,raceGold);
         }
         monitor.SetActive(showMonitor);
         if(!showMonitor)return;

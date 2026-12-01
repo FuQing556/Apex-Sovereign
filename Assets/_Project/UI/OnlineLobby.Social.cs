@@ -78,7 +78,14 @@ public sealed partial class OnlineLobby {
         if(net.Account.Length==0){Open();return;}
         listPage=0;socialPage=destination;ShowPage(Page.Social);
         socialFeedback.text="";socialFeedback.color=mint;DrawSocial();
-        if(destination==SocialPage.ConfirmRemove)cancelRemove.Select();else backSocial.Select();
+        switch(destination){
+            case SocialPage.ConfirmRemove: cancelRemove.Select();break;
+            case SocialPage.Add: lookup.Select();break;
+            case SocialPage.Friends: friendsTab.Select();break;
+            case SocialPage.Messages: messagesTab.Select();break;
+            case SocialPage.Seat: inviteChoice.Select();break;
+            default:backSocial.Select();break;
+        }
     }
     void AskRemove(string name){
         removeTarget=name;removing=false;

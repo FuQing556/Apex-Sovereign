@@ -12,12 +12,13 @@ public sealed class LobbySignIn : MonoBehaviour {
     string validationMessage = "";
     bool registering;
     TMP_Text passTitle;
+    Image connectionLamp;
 
     public void Bind(OnlineRace link,System.Action playOffline){
         network=link;
         ApplyDaylight();
         BuildPass();
-        GetComponent<Image>().color=new Color(0.10f,0.09f,0.07f,.16f);
+        GetComponent<Image>().color=new Color(.065f,.08f,.105f,.21f);
         Fit();
         account.text=PlayerPrefs.GetString("Apex.Server.Username","");
         account.onValueChanged.AddListener(_=>ClearValidation());
@@ -71,16 +72,27 @@ public sealed class LobbySignIn : MonoBehaviour {
         }
         var card=DaylightUI.Picture(sheet,"车手通行证","PassFace");
         DaylightUI.Surface(card,DaylightUI.Summary);
-        DaylightUI.Place(card,0,1,-7,8,409,462);card.transform.SetAsFirstSibling();
+        DaylightUI.Place(card,0,1,-7,8,445,480);card.transform.SetAsFirstSibling();
         var clip=DaylightUI.Picture(sheet,"挂扣","PassClip");
         DaylightUI.Place(clip,.5f,1,0,92,62,100);clip.preserveAspect=true;
         var title=passTitle=sheet.Find("标题").GetComponent<TMP_Text>();title.text="/  车手登录";title.fontStyle=FontStyles.Bold|FontStyles.Italic;
-        DaylightUI.Place(title,0,1,32,-29,331,56);
-        DaylightUI.Place(login,0,1,32,-303,330,55);
-        DaylightUI.Place(register,0,1,31,-380,159,45);DaylightUI.Place(offline,0,1,202,-380,157,45);
+        DaylightUI.Place(title,0,1,34,-26,357,59);
+        var lamp=new GameObject("连接指示",typeof(RectTransform),typeof(Image));
+        lamp.transform.SetParent(sheet,false);connectionLamp=lamp.GetComponent<Image>();connectionLamp.raycastTarget=false;
+        DaylightUI.Place(connectionLamp,0,1,36,-99,8,8);
+        DaylightUI.Place(status,0,1,53,-87,346,32);status.fontSize=16;
+        DaylightUI.Place(sheet.Find("账号标签"),0,1,34,-135,356,22);
+        DaylightUI.Place(sheet.Find("密码标签"),0,1,34,-220,356,22);
+        DaylightUI.Place(account,0,1,33,-161,363,47);DaylightUI.Place(password,0,1,33,-245,363,47);
+        DaylightUI.Place(visibility,0,1,327,-251,62,35);
+        DaylightUI.Place(login,0,1,31,-313,366,62);
+        DaylightUI.Place(register,0,1,33,-400,168,43);DaylightUI.Place(offline,0,1,220,-400,176,43);
+        TicketMotion.Attach(login,DaylightUI.Paper);
         foreach(var b in new[]{register,offline}){
             DaylightUI.Ticket(b,DaylightUI.Light);b.GetComponentInChildren<TMP_Text>(true).color=DaylightUI.Ink;
+            TicketMotion.Attach(b,DaylightUI.Red);
         }
+        TicketMotion.Attach(visibility,DaylightUI.Red);
     }
     void Registration(bool value){
         registering=value;ClearValidation();
@@ -101,16 +113,24 @@ public sealed class LobbySignIn : MonoBehaviour {
         network.Auth(account.text,password.text,signup);
     }
     void Invalid(TMP_InputField field,string message){
-        validationMessage=message;status.text=message;status.color=DaylightUI.Red;field.Select();
+        validationMessage=message;status.text=message;status.color=DaylightUI.Red;
+        if(connectionLamp)connectionLamp.color=DaylightUI.Red;
+        field.Select();
     }
     void ClearValidation(){
         validationMessage="";
-        if(network){status.text=network.Status;status.color=network.AuthError?DaylightUI.Red:DaylightUI.Ink;}
+        if(network){
+            status.text=network.Status;status.color=network.AuthError?DaylightUI.Red:DaylightUI.Ink;
+            if(connectionLamp)connectionLamp.color=ConnectionColour(network.Connected);
+        }
     }
+    Color ConnectionColour(bool available)=>network.AuthError || validationMessage.Length>0?DaylightUI.Red:
+        available?new Color32(36,108,83,255):new Color32(157,111,53,255);
     public void Feedback(string value,bool available,bool ready){
         if(!available)validationMessage="";
         status.text=validationMessage.Length>0?validationMessage:value;
         status.color=network.AuthError || validationMessage.Length>0?DaylightUI.Red:DaylightUI.Ink;
+        if(connectionLamp)connectionLamp.color=ConnectionColour(available);
         login.interactable=register.interactable=ready && available && !network.Authenticating;
         offline.interactable=ready && !network.Authenticating;
     }
@@ -131,11 +151,11 @@ public sealed class LobbySignIn : MonoBehaviour {
         bool wide=size.x>=size.y*1.12f;
         if(wordmark){DaylightUI.Place(wordmark,0,1,0,0,482,127);
             wordmark.localScale=Vector3.one*Mathf.Min(size.x/1550,size.y/900);}
-        const float width=394;
+        const float width=428;
         sheet.anchorMin=sheet.anchorMax=sheet.pivot=new Vector2(wide?0:.5f,.5f);
         sheet.anchoredPosition=new Vector2(wide?Mathf.Min(65,size.x*.045f):0,-size.y*.065f);
         sheet.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,width);
-        sheet.localScale=Vector3.one*Mathf.Clamp(Mathf.Min((size.x-32)/width,size.y*.67f/460),.1f,1.15f);
+        sheet.localScale=Vector3.one*Mathf.Clamp(Mathf.Min((size.x-32)/width,size.y*.71f/478),.1f,1.34f);
     }
 }
 }

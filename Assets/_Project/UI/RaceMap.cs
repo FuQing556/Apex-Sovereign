@@ -10,6 +10,7 @@ public sealed class RaceMap : MaskableGraphic {
     static readonly Color outlineDark=new Color32(16,25,32,255), outlineLight=new Color32(246,249,247,255);
     readonly List<Vector2> path=new();
     readonly List<Vector2> padLines=new();
+    Vector2[] projected=System.Array.Empty<Vector2>();
     RaceCar car;
     public RaceGhost Ghost {get;set;}
     public GridRace Field {get;set;}
@@ -53,6 +54,14 @@ public sealed class RaceMap : MaskableGraphic {
         }
         worldMin=worldMax=XZ(circuit.grid.position);
         foreach(var p in path){worldMin=Vector2.Min(worldMin,p);worldMax=Vector2.Max(worldMax,p);}
+        if(path.Count>3){
+            // Close the polyline before reducing it. A 60 cm world-space error is
+            // below one pixel even at the supported near-map zoom.
+            var closed=new List<Vector2>(path){path[0]};
+            LineUtility.Simplify(closed,.6f,path);
+            if(path.Count>1 && (path[path.Count-1]-path[0]).sqrMagnitude<.001f)path.RemoveAt(path.Count-1);
+        }
+        projected=new Vector2[path.Count];
         if(path.Count==0 && circuit.padBoundary){
             var bounds=circuit.padBoundary.bounds;
             worldMin=XZ(bounds.min);worldMax=XZ(bounds.max);
@@ -138,7 +147,9 @@ public sealed class RaceMap : MaskableGraphic {
                 Line(v,lo,a,3,target);Line(v,a,hi,3,target);Line(v,hi,b,3,target);Line(v,b,lo,3,target);
             }
         }else{
-            for(int i=0;i<path.Count;i++)Line(v,Project(path[i]),Project(path[(i+1)%path.Count]),3,route);
+            for(int i=0;i<path.Count;i++)projected[i]=Project(path[i]);
+            for(int i=0;i<path.Count;i++)Line(v,projected[i],projected[(i+1)%path.Count],5.4f,outlineDark);
+            for(int i=0;i<path.Count;i++)Line(v,projected[i],projected[(i+1)%path.Count],3.1f,outlineLight);
         }
         Vector2 checkpoint=XZ(!local && circuit.gates.Length>0?circuit.gates[Mathf.Clamp(gate,0,circuit.gates.Length-1)].position:circuit.grid.position);
         Diamond(v,Project(checkpoint),5,target);

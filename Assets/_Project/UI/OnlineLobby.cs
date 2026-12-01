@@ -6,7 +6,6 @@ namespace Apex {
 public sealed partial class OnlineLobby:MonoBehaviour {
     RaceSession race;SessionPanel p;OnlineRace net;
     RectTransform screen,card,palette,workPalette;
-    Image pageStock;
     CanvasGroup garageControls;
     enum Page { Home,Login,Rooms,Social,Chat,Records,Account,Event,Track,LeaveRoom }
     Page page;
@@ -20,7 +19,7 @@ public sealed partial class OnlineLobby:MonoBehaviour {
     InputField code;
     Text title,status,roomTitle,startHint,startLabel;
     Button[] garageSwatches,roomSwatches,shopSwatches;
-    readonly Color dark=new Color32(247,237,223,255),mint=new Color32(97,75,61,255);
+    readonly Color dark=new Color32(247,237,223,255),mint=new Color32(75,58,47,255);
     static readonly Vector2 TL=new Vector2(0,1);
     public void Build(RaceSession session,OnlineRace network){
         race=session;p=race.panel;net=network;p.hall=this;
@@ -32,16 +31,16 @@ public sealed partial class OnlineLobby:MonoBehaviour {
         Rect(workPalette,0,1,20,-398,314,38);
         var wr=p.workshopCard;wr.sizeDelta=new Vector2(wr.sizeDelta.x,512);
         screen=Group(parent,"联机大厅");screen.anchorMin=Vector2.zero;screen.anchorMax=Vector2.one;screen.offsetMin=screen.offsetMax=Vector2.zero;
-        screen.gameObject.AddComponent<Image>().color=new Color(.18f,.13f,.08f,.19f);
-        pageStock=DaylightUI.Picture(screen,"内页纸张","PagePaper");
-        DaylightUI.Page(pageStock);
-        pageStock.rectTransform.anchorMin=Vector2.zero;pageStock.rectTransform.anchorMax=new Vector2(1,.855f);
-        pageStock.rectTransform.offsetMin=pageStock.rectTransform.offsetMax=Vector2.zero;
+        screen.gameObject.AddComponent<Image>().color=new Color(.047f,.061f,.081f,.55f);
         card=Group(screen,"联机面板");Rect(card,.5f,.5f,0,0,560,512);card.gameObject.AddComponent<Image>().color=dark;
         BuildRoomBrowser();
         BuildStartingGrid();
         BuildSocial();BuildChat();BuildRecords();BuildAccount();
         BuildDayTickets(parent);BuildWorkshopPages();
+        foreach(var sheet in new[]{card,socialCard,chatCard,recordCard,accountCard,eventCard,trackPicker,setupPage,libraryCard})
+            FramePaper(sheet);
+        foreach(var section in new[]{p.garageCard,pickerDock,p.workshopCard,p.signIn.sheet})
+            AddArrival(section);
         p.signIn.Bind(net,Close);ShowPage(Page.Login);Refresh();
     }
     void ShowPage(Page destination){
@@ -55,8 +54,10 @@ public sealed partial class OnlineLobby:MonoBehaviour {
         carStrip.gameObject.SetActive(page==Page.Home && !picking);
         garageControls.interactable=garageControls.blocksRaycasts=page==Page.Home;
         navigation.gameObject.SetActive(!picking && page!=Page.Login && page!=Page.Account && page!=Page.LeaveRoom);
+        homeSocial.GetComponent<TicketMotion>().Current(page==Page.Social || page==Page.Chat);
+        homeRooms.GetComponent<TicketMotion>().Current(page==Page.Rooms);
+        homeRecords.GetComponent<TicketMotion>().Current(page==Page.Records);
         screen.gameObject.SetActive(sheet);
-        pageStock.gameObject.SetActive(sheet && page!=Page.Account && page!=Page.LeaveRoom);
         card.gameObject.SetActive(page==Page.Rooms || page==Page.LeaveRoom);
         confirmLeave.gameObject.SetActive(page==Page.LeaveRoom);
         roomControls.interactable=roomControls.blocksRaycasts=page==Page.Rooms;
@@ -74,12 +75,17 @@ public sealed partial class OnlineLobby:MonoBehaviour {
     }
     public void Open(){
         if(net.Account.Length==0){ShowPage(Page.Login);Refresh();p.signIn.login.Select();return;}
-        ShowPage(Page.Rooms);Refresh();close.Select();
+        ShowPage(Page.Rooms);Refresh();
+        if(!net.InRoom)create.Select();else if(start.IsInteractable())start.Select();else carChoice.Select();
     }
     public void Close(){
+        var previous=page;
         ResetComposer();
         ShowPage(Page.Home);Refresh();
-        if(p.garage.activeInHierarchy)p.launch.Select();
+        if(!p.garage.activeInHierarchy)return;
+        var focus=previous switch {Page.Account=>accountAction,Page.Rooms=>homeRooms,Page.Records=>homeRecords,
+            Page.Social or Page.Chat=>homeSocial,Page.Event or Page.Track=>eventSettings,_=>p.launch};
+        if(focus && focus.isActiveAndEnabled)focus.Select();else p.launch.Select();
     }
     void BackToLobby(){
         if(net.InRoom)Open();else Close();
@@ -132,6 +138,8 @@ public sealed partial class OnlineLobby:MonoBehaviour {
         for(int i=0;i<buttons.Length;i++){
             int index=i;var b=buttons[i]=Button(parent,"车色 "+(i+1),()=>race.SelectLivery(index));
             Rect(b,0,1,i*77,0,70,36);
+            var rim=b.gameObject.AddComponent<Outline>();
+            rim.effectColor=new Color32(60,47,44,205);rim.effectDistance=new Vector2(1.35f,-1.35f);
         }return buttons;
     }
     void Paint(Button[] buttons){
@@ -144,6 +152,7 @@ public sealed partial class OnlineLobby:MonoBehaviour {
             b.targetGraphic.color=color;
             var text=b.GetComponentInChildren<Text>(true);
             text.color=color.grayscale>.57f?Color.black:Color.white;
+            TicketMotion.Attach(b,text.color);
             text.text=mine?"已选":who!=null?"占用":i==0?"原厂":"";
         }
     }

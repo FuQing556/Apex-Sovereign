@@ -69,7 +69,8 @@ public sealed partial class OnlineLobby {
     static string WithCount(string label,int count)=>count==0?label:label+" ("+count+")";
     void ScaleNavigation(float width){
         bool wrap=width<navigation.sizeDelta.x+372;
-        navigation.anchoredPosition=new Vector2(0,wrap?-69:0);
+        float inset=Mathf.Clamp(width*.018f,8,32);
+        navigation.anchoredPosition=new Vector2(-inset,wrap?-69:-inset*.65f);
         navigation.localScale=Vector3.one*Mathf.Clamp((width-24)/navigation.sizeDelta.x,.1f,1.30f);
     }
 }

@@ -11,6 +11,7 @@ public sealed class RouteNotes {
     }
     public sealed class Call {
         public string text;
+        public bool right;
         public string[] clips;
     }
     readonly GridRoute route;
@@ -108,7 +109,7 @@ public sealed class RouteNotes {
         if(approach && turns.Count>1 && !afterFinish && Mathf.Repeat(after.start-turn.start,route.length)<Mathf.Clamp(speed*4,60,140) && Mathf.Repeat(after.start-turn.end,route.length)<40){
             text+=after.right?"接右弯":"接左弯";clips.Add(after.right?"thenright":"thenleft");
         }
-        return new Call{text=text,clips=clips.ToArray()};
+        return new Call{text=text,right=turn.right,clips=clips.ToArray()};
     }
 }
 }

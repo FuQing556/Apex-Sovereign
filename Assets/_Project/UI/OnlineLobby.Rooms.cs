@@ -36,13 +36,16 @@ public sealed partial class OnlineLobby {
         close=Button(card,"返回大厅",Close);Rect(close,1,1,-24,-22,116,38);
         status=Label(card,"",17,24,68,600,32);
         roomBrowser=Group(card,"创建与加入");Stretch(roomBrowser);
-        roomPoster=Art(roomBrowser,"当前赛事","RidgePhoto",24,88,410,183);
+        roomPoster=CircuitPhoto(roomBrowser,"当前赛事","RidgePhoto",24,87,410,176);
+        var byCode=Label(roomBrowser,"使用房间号加入",25,464,89,333,42);DaylightUI.Title(byCode,25);
         create=ActionButton(roomBrowser,"创建房间",24,278,410,()=>net.Join("",true));StyleTicket(create,scarlet,paper,23);
         code=Input(roomBrowser,"好友的 6 位房间号",463,145,337,false);code.characterLimit=6;
         code.onValueChanged.AddListener(_=>{roomFeedback="";UpdateRoomControls();});
         join=ActionButton(roomBrowser,"加入房间",465,219,334,()=>net.Join(code.text,false));
         code.onSubmit.AddListener(_=>{if(!code.wasCanceled && join.IsInteractable())net.Join(code.text,false);});
+        Rule(roomBrowser,24,342,776);
         inviteInbox=ActionButton(roomBrowser,"房间邀请",24,359,777,()=>OpenSocial(SocialPage.Invitations));
+        StyleUtility(inviteInbox,19);
     }
     void BuildStartingGrid(){
         roomPanel=Group(card,"发车区");roomPanel.anchorMin=Vector2.zero;roomPanel.anchorMax=Vector2.one;
@@ -50,10 +53,13 @@ public sealed partial class OnlineLobby {
         roomTitle=Label(roomPanel,"",22,24,96,530,38);
         trackChoice=Button(roomPanel,"更换赛道",()=>net.Configure("track"));Rect(trackChoice,1,1,-24,-94,140,38);
         for(int i=0;i<4;i++)BuildSeat(i);
+        var mySetup=Label(roomPanel,"我的赛车",15,24,345,92,23);mySetup.fontStyle=FontStyle.Bold;mySetup.color=DaylightUI.Red;
+        Rule(roomPanel,116,356,841);
         carChoice=Choice("切换车型","car",24,194);
         diffChoice=Choice("差速器","diff",232,358);
         wheelChoice=Choice("轮面","wheel",604,356);
-        var sw=Group(roomPanel,"房间色盘");Rect(sw,0,1,24,-421,314,40);roomSwatches=Swatches(sw);
+        Label(roomPanel,"车身颜色",16,24,418,90,42).color=mint;
+        var sw=Group(roomPanel,"房间色盘");Rect(sw,0,1,116,-421,314,40);roomSwatches=Swatches(sw);
         start=Button(roomPanel,"开始比赛",net.StartRoom);Rect(start,1,0,-204,18,222,44);
         startLabel=start.GetComponentInChildren<Text>();
         startHint=Label(roomPanel,"",16,24,476,523,42);
@@ -77,6 +83,7 @@ public sealed partial class OnlineLobby {
         DaylightUI.Surface(slot.gameObject.AddComponent<Image>(),DaylightUI.Summary);
         var stripe=Group(slot,"车色");Rect(stripe,0,1,0,0,223,4);seatStripe[i]=stripe.gameObject.AddComponent<Image>();
         seatName[i]=Label(slot,"",16,10,4,203,30);
+        seatName[i].fontStyle=FontStyle.Bold;seatName[i].resizeTextForBestFit=true;seatName[i].resizeTextMinSize=13;seatName[i].resizeTextMaxSize=18;
         var picture=Group(slot,"赛车");Rect(picture,0,1,0,-35,223,113);
         picture.gameObject.AddComponent<RawImage>().raycastTarget=false;seatPreview[i]=picture.gameObject.AddComponent<RoomCarPreview>();
         var placeholder=Art(slot,"席位图标","SeatPlus",77,50,69,62);placeholder.preserveAspect=true;
@@ -94,7 +101,8 @@ public sealed partial class OnlineLobby {
             seatPreview[i].Bind(race,member);
             var placeholder=seatName[i].transform.parent.Find("席位图标").GetComponent<Image>();placeholder.enabled=member==null;
             if(member==null)placeholder.sprite=DaylightUI.Load(bot?"BotHelmet":"SeatPlus");
-            seatStripe[i].color=member!=null && member.skin>=0?race.RoomLivery(member.skin,member.car).paint:new Color(.22f,.32f,.35f);
+            seatStripe[i].color=member!=null && member.skin>=0?race.RoomLivery(member.skin,member.car).paint:
+                bot?new Color32(69,78,85,255):new Color32(178,157,133,255);
             string badge=member==null?"":member.name==net.Owner?(owner?"房主 · 你":"房主"):member.name==net.Account?"你":"";
             seatName[i].text=member!=null?(badge.Length>0?badge+"　":"")+member.name:bot?"AI 车手":"空车位";
             seatDetail[i].text=member!=null?ModelName(member)+" · "+(member.skin<0?"待选色":race.RoomLivery(member.skin,member.car).title)+"\n"+

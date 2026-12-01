@@ -4,12 +4,33 @@ using UnityEngine.UI;
 namespace Apex {
 public sealed partial class OnlineLobby {
     RectTransform carStrip, homeVeil, setupPage, libraryCard, drivingGroup, mediaGroup;
-    Text homeHeading, raceMode, loadHeading, loadSummary;
-    Image routeOutline, eventPhoto, loadPhoto, libraryPhoto, installedThumbnail, candidateThumbnail;
+    Text homeHeading, raceMode, loadHeading, loadSummary, pickerSpec;
+    Image routeOutline, passPhoto, eventPhoto, loadPhoto, libraryPhoto, installedThumbnail, candidateThumbnail;
     Button drivingTab, mediaTab;
     Image Art(Transform parent,string name,string asset,float x,float y,float w,float h) {
         var image=DaylightUI.Picture(parent,name,asset);
         Rect(image,0,1,x,-y,w,h);return image;
+    }
+    Image FillPhoto(RectTransform viewport,string asset) {
+        viewport.gameObject.AddComponent<RectMask2D>();
+        var photo=DaylightUI.Picture(viewport,"实景画面",asset);
+        var fitter=photo.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode=AspectRatioFitter.AspectMode.EnvelopeParent;
+        fitter.aspectRatio=16f/9;
+        return photo;
+    }
+    Image CircuitPhoto(Transform parent,string name,string asset,float x,float y,float w,float h) {
+        var viewport=Group(parent,name);Rect(viewport,0,1,x,-y,w,h);
+        return FillPhoto(viewport,asset);
+    }
+    static void AddArrival(RectTransform section) {
+        if(section && !section.TryGetComponent<PaddockPaperArrival>(out _))section.gameObject.AddComponent<PaddockPaperArrival>();
+    }
+    static void FramePaper(RectTransform sheet) {
+        var shadow=sheet.GetComponent<Shadow>();
+        if(!shadow)shadow=sheet.gameObject.AddComponent<Shadow>();
+        shadow.effectColor=new Color(.054f,.045f,.042f,.35f);shadow.effectDistance=new Vector2(2,-5);
+        AddArrival(sheet);
     }
     void Rule(Transform parent,float x,float y,float width) {
         var line=Group(parent,"分隔线");Rect(line,0,1,x,-y,width,1);
@@ -21,27 +42,29 @@ public sealed partial class OnlineLobby {
     }
     static void FitPaper(RectTransform panel,Rect area) {
         if(!panel)return;
-        float scale=Mathf.Min((area.width-24)/panel.sizeDelta.x,area.height*.83f/panel.sizeDelta.y);
-        panel.localScale=Vector3.one*Mathf.Max(.12f,scale);panel.anchoredPosition=new Vector2(0,-area.height*.056f);
+        float scale=Mathf.Min((area.width-Mathf.Min(56,area.width*.055f))/panel.sizeDelta.x,area.height*.79f/panel.sizeDelta.y);
+        panel.localScale=Vector3.one*Mathf.Max(.12f,scale);panel.anchoredPosition=new Vector2(0,-area.height*.036f);
     }
     Sprite TrackPhoto()=>DaylightUI.Load(race.SelectedTrackScene=="Ridge"?"RidgePhoto":"MarinaPhoto");
     void BuildRacePass(RectTransform parent) {
         homeVeil=Art(parent,"展厅斜切纸幕","LeftVellum",0,0,600,900).rectTransform;homeVeil.SetAsFirstSibling();
         var dock=p.garageCard;dock.GetComponent<Image>().color=Color.clear;dock.GetComponent<Image>().raycastTarget=false;
-        homeHeading=Heading(dock,"在线大厅",17,0,490,62);Rule(dock,24,86,414);
-        var pass=Group(dock,"赛事通行证");Rect(pass,0,1,0,-111,510,293);
+        homeHeading=Heading(dock,"在线大厅",17,0,490,54);
+        var pass=Group(dock,"赛事通行证");Rect(pass,0,1,0,-88,510,315);
         var face=pass.gameObject.AddComponent<Image>();DaylightUI.Surface(face,DaylightUI.Summary);face.raycastTarget=false;
         var shadow=pass.gameObject.AddComponent<Shadow>();shadow.effectDistance=new Vector2(1,-4);shadow.effectColor=new Color(0,0,0,.19f);
-        routeOutline=Art(pass,"赛道走向","RidgeRoute",26,13,112,81);routeOutline.preserveAspect=true;
-        p.location.transform.SetParent(pass,false);Rect(p.location,0,1,145,-21,329,70);DaylightUI.Title(p.location,32);
-        Rule(pass,23,102,461);Rule(pass,23,167,461);
-        raceMode=Label(pass,"",28,34,106,430,53);DaylightUI.Title(raceMode,28);
-        p.launch.transform.SetParent(pass,false);Rect(p.launch,0,1,15,-182,314,88);StyleTicket(p.launch,scarlet,paper,36);
-        p.launchLabel.fontStyle=FontStyle.BoldAndItalic;p.launch.gameObject.AddComponent<TicketMotion>();
+        passPhoto=CircuitPhoto(pass,"赛道实景","RidgePhoto",19,17,158,96);
+        p.location.transform.SetParent(pass,false);Rect(p.location,0,1,191,-18,290,92);DaylightUI.Title(p.location,34);
+        p.location.resizeTextForBestFit=true;p.location.resizeTextMinSize=24;p.location.resizeTextMaxSize=34;
+        Rule(pass,23,119,461);
+        routeOutline=Art(pass,"赛道走向","RidgeRoute",323,129,154,64);routeOutline.preserveAspect=true;
+        raceMode=Label(pass,"",27,33,135,290,51);DaylightUI.Title(raceMode,27);
+        p.launch.transform.SetParent(pass,false);Rect(p.launch,0,1,17,-206,311,83);StyleTicket(p.launch,scarlet,paper,34);
+        p.launchLabel.fontStyle=FontStyle.BoldAndItalic;
         eventSettings=ActionButton(pass,"赛事设置",338,185,151,()=>{
             if(net.InRoom){Open();return;}ShowPage(Page.Event);p.track.Select();
         });
-        Rect(eventSettings,0,1,339,-182,153,88);StyleUtility(eventSettings,21);Caption(eventSettings,"赛事设置  ›");
+        Rect(eventSettings,0,1,340,-209,147,77);StyleUtility(eventSettings,22);Caption(eventSettings,"赛事设置  ›");
         carStrip=Group(parent,"展车铭牌");DaylightUI.Surface(carStrip.gameObject.AddComponent<Image>(),DaylightUI.Light);
         var plate=Art(carStrip,"车型墨签","InkTab",0,0,342,61);plate.type=Image.Type.Sliced;plate.pixelsPerUnitMultiplier=2;
         p.carName.transform.SetParent(plate.transform,false);Stretch(p.carName.rectTransform);
@@ -71,7 +94,7 @@ public sealed partial class OnlineLobby {
         var veil=Art(w,"展厅纸幕","LeftVellum",-55,-145,705,1250);veil.transform.SetAsFirstSibling();
         Art(w,"赛事字标","Wordmark",13,-105,290,75).preserveAspect=true;
         var title=w.Find("标题").GetComponent<Text>();title.text="/  调校";DaylightUI.Title(title,49);Rect(title,0,1,12,0,425,70);
-        Rect(p.partCar,0,1,18,-73,416,35);p.partCar.color=mint;Rule(w,18,110,409);
+        Rect(p.partCar,0,1,18,-73,416,35);p.partCar.color=mint;p.partCar.fontStyle=FontStyle.Bold;p.partCar.fontSize=19;Rule(w,18,110,409);
         Rect(p.chooseAxle,0,1,15,-123,200,47);Rect(p.chooseWheels,0,1,214,-123,155,47);
         var fitted=Art(w,"已装车卡","PassFace",8,189,434,88);DaylightUI.Surface(fitted,DaylightUI.Summary);
         var preview=Art(w,"当前浏览卡","PassFace",8,293,434,151);DaylightUI.Surface(preview,DaylightUI.Summary);
@@ -88,7 +111,8 @@ public sealed partial class OnlineLobby {
         Rect(p.previousPart,0,1,35,-451,151,40);Rect(p.nextPart,0,1,225,-451,151,40);
         StyleUtility(p.previousPart,18);StyleUtility(p.nextPart,18);
         Caption(p.previousPart,"‹  上一件");Caption(p.nextPart,"下一件  ›");
-        Rect(workPalette,0,1,23,-507,316,38);
+        var paintLabel=Label(w,"车身颜色",17,21,501,96,46);paintLabel.color=mint;paintLabel.fontStyle=FontStyle.Bold;
+        Rect(workPalette,0,1,117,-507,316,38);
         Rect(p.installPart,0,1,7,-559,250,59);Rect(p.closeWorkshop,0,1,270,-559,158,59);
         StyleTicket(p.installPart,scarlet,paper,25);StyleUtility(p.closeWorkshop,21);
         BuildDrivingPage();BuildLibraryPage();BuildLoadPage();
@@ -151,19 +175,20 @@ public sealed partial class OnlineLobby {
         var view=m.rows.parent.GetComponent<Image>();view.color=new Color32(234,217,200,255);
         StyleTicket(m.rowTemplate,paper,ink,17);StyleTicket(m.primary,scarlet,paper,18);StyleUtility(m.back,18);
         StyleTicket(m.opponent,paper,ink,16);DaylightUI.PaperField(m.nameField);
-        libraryPhoto=Art(libraryCard,"赛道照片","RidgePhoto",475,62,383,186);
+        libraryPhoto=CircuitPhoto(libraryCard,"赛道照片","RidgePhoto",475,62,383,186);
     }
     void BuildLoadPage(){
         var root=(RectTransform)p.loading.transform;foreach(Transform child in root)child.gameObject.SetActive(false);
-        loadPhoto=DaylightUI.Picture(root,"赛道全景","RidgePhoto");Stretch(loadPhoto.rectTransform);
-        var pass=Group(root,"载入通行证");Rect(pass,.5f,.5f,0,0,912,182);
-        DaylightUI.Surface(pass.gameObject.AddComponent<Image>(),DaylightUI.Summary);
-        loadHeading=Heading(pass,"赛道载入",24,14,826,36);Rule(pass,31,84,835);
-        loadSummary=Label(pass,"",24,39,99,811,53);DaylightUI.Title(loadSummary,24);
+        var surround=Group(root,"赛道全景");Stretch(surround);loadPhoto=FillPhoto(surround,"RidgePhoto");
+        var pass=Group(root,"载入通行证");Rect(pass,0,0,30,27,726,148);
+        DaylightUI.Surface(pass.gameObject.AddComponent<Image>(),DaylightUI.Dark);
+        loadHeading=Label(pass,"",18,34,14,650,38);loadHeading.color=new Color32(242,191,119,255);
+        loadSummary=Label(pass,"",29,33,52,656,74);DaylightUI.Title(loadSummary,29);loadSummary.color=paper;
+        loadSummary.resizeTextForBestFit=true;loadSummary.resizeTextMinSize=20;loadSummary.resizeTextMaxSize=29;
     }
     public void LoadingSheet(bool toRace){
         if(!loadPhoto)return;
-        loadPhoto.sprite=toRace?TrackPhoto():DaylightUI.Load("RidgePhoto");
+        loadPhoto.sprite=TrackPhoto();
         loadHeading.text=toRace?(net.ActiveRace?"联机发车载入":"单机发车载入"):"返回展厅";
         loadSummary.text=toRace?p.location.text+"    /    "+p.carName.text:"正在载入车队大厅";
     }
@@ -174,7 +199,9 @@ public sealed partial class OnlineLobby {
         p.workshopCard.localScale=Vector3.one*Mathf.Max(.18f,scale);
         if(confirmLeave)confirmLeave.GetChild(0).localScale=Vector3.one*Mathf.Min(1,(area.width-24)/460,(area.height-16)/197);
         FitPaper(setupPage,area);FitPaper(libraryCard,area);
-        var loadPass=loadHeading.transform.parent;loadPass.localScale=Vector3.one*Mathf.Min(area.width*.92f/912,area.height*.55f/182);
+        var loadPass=(RectTransform)loadHeading.transform.parent;
+        loadPass.anchoredPosition=new Vector2(area.width*.035f,area.height*.055f);
+        loadPass.localScale=Vector3.one*Mathf.Min(area.width*.90f/726,area.height*.26f/148,1.4f);
         if(libraryPhoto)libraryPhoto.sprite=TrackPhoto();
     }
 }
