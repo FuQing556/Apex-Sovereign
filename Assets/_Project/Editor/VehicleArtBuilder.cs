@@ -64,6 +64,7 @@ namespace Apex.Editor {
                     break;
                 case "Laminated smoke glass":
                 case "Race glazing":
+                    material.shader=Shader.Find("Apex/Racing Lacquer");
                     material.SetFloat("_Metallic",.02f);
                     material.SetFloat("_Smoothness",.93f);
                     material.SetFloat("_SrcBlend",(int)BlendMode.One);

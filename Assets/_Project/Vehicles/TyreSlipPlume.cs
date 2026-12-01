@@ -27,6 +27,7 @@ namespace Apex {
         }
         Trail[] trails;
         int resetGeneration;
+        bool wet;
 
         void Start() {
             car=GetComponent<RaceCar>();
@@ -71,6 +72,15 @@ namespace Apex {
 
         void EmitContacts(float dt) {
             if(!smoke || dt<=0)return;
+            // The coast's two wet modes replace the dry contact effects for all
+            // cars, including replicas. Saturated turf cannot loft dry dust.
+            bool raining=MarinaWeather.IsRaining;
+            if(wet!=raining){
+                wet=raining;
+                smoke.Clear(false);
+                if(trails!=null)System.Array.Clear(trails,0,trails.Length);
+            }
+            if(wet)return;
             // Unity retains the native emitter during a Play-mode script reload,
             // but drops the managed per-wheel interpolation history.
             if(trails==null || trails.Length!=car.wheels.Length){
@@ -109,9 +119,6 @@ namespace Apex {
                     float rolling=Mathf.SmoothStep(0,1,Mathf.InverseLerp(10,21,groundSpeed));
                     target*=Mathf.Lerp(sustained,1,rolling);
                 }
-                // Wet grass cannot loft dry soil; a prolonged scrub on wet asphalt
-                // leaves a lighter rubber plume behind the water displaced at each tyre.
-                if(MarinaWeather.IsRaining)target*=grass?.08f:.22f;
                 float responseTime=target>trail.amount?.045f:.095f;
                 trail.amount=Mathf.Lerp(trail.amount,target,1-Mathf.Exp(-dt/responseTime));
                 if(trail.amount<.008f && target<=0){trail.carry=0;trail.origin=origin;continue;}

@@ -21,7 +21,8 @@ Shader "Apex/Marina Water Drops" {
                 Varyings o;
                 float3 p=TransformObjectToWorld(v.position);
                 o.clip=TransformWorldToHClip(p);
-                o.color=half4(RainDisplay(RainRadiance(p)*lerp(.87,1.18,_RainRipple)),v.color.a);
+                float3 light=RainRadiance(p);
+                o.color=half4(RainDisplay(light*lerp(float3(.80,.98,1.20),float3(1.18,1.18,1.18),_RainRipple)),v.color.a);
                 o.uv=2*v.uv-1;
                 o.impact=v.color.rg;
                 sincos(v.color.g*6.283185,o.axis.y,o.axis.x);
@@ -31,6 +32,7 @@ Shader "Apex/Marina Water Drops" {
             }
             half4 Frag(Varyings i):SV_Target {
                 float alpha;
+                half glint=0;
                 if (_RainRipple>.5) {
                     float r=length(i.uv);
                     float ring=1-smoothstep(.055,.23,abs(r-.70));
@@ -39,22 +41,31 @@ Shader "Apex/Marina Water Drops" {
                     crown+=.48*(1-smoothstep(.025,.16,length(i.uv-i.axis*.45)));
                     alpha=lerp(crown,ring*crescent+.35*crown,i.impact.x);
                 } else {
-                    // Wisps from adjacent wheels pass through the same moving
-                    // pockets of air. Overlap never fills all the gaps evenly.
+                    // Use uneven cells along the ejected sheet. Their edges
+                    // catch light only in spots: continuous periodic stripes
+                    // look like wheel tracks from the chase camera.
                     float n=MarinaNoise(i.mistUV);
-                    float bend=(.26*i.axis.x+.48*(n-.5))*(1-i.uv.y*i.uv.y);
-                    float across=1-smoothstep(.04,.96,abs(i.uv.x+bend));
-                    float along=smoothstep(-1,-.32,i.uv.y)*(1-smoothstep(.16,1,i.uv.y));
-                    float veil=across*along*(.15+.44*smoothstep(.20,.81,n));
-                    alpha=veil*smoothstep(.005,.18,i.depthHeight.y);
+                    float trail=.5-.5*i.uv.y;
+                    float bend=(.17*i.axis.x+.47*(n-.5))*trail;
+                    float x=i.uv.x+bend;
+                    float edge=1-smoothstep(.43,.98,abs(x));
+                    float lengthFade=smoothstep(0,.12,trail)*(1-smoothstep(.51,1,trail));
+                    float2 uv=float2(x*6,trail*5)+i.axis*23.7;
+                    float flow=MarinaNoise(uv+float2(n*1.8,x*.87));
+                    float drops=MarinaNoise(uv*2.9+float2(flow*2.6,5.9));
+                    float clearWater=smoothstep(.25,.71,flow)*(.15+.12*(1-trail));
+                    float tornLip=1-smoothstep(.018,.09+min(.13,fwidth(flow)),abs(flow-.54));
+                    float beads=smoothstep(.60,.83,drops);
+                    glint=tornLip*smoothstep(.42,.74,drops)+beads*.57;
+                    alpha=edge*lengthFade*(clearWater+glint*(.73+.21*i.impact.x));
                     if(_RainSoftDepth>.5){
                         clip(alpha*i.color.a-.002);
                         float depth=SampleSceneDepth(GetNormalizedScreenSpaceUV(i.clip));
                         float room=LinearEyeDepth(depth,_ZBufferParams)-i.depthHeight.x;
-                        alpha*=smoothstep(0,.47,room);
+                        alpha*=smoothstep(0,.22,room);
                     }
                 }
-                return half4(i.color.rgb,i.color.a*alpha);
+                return half4(i.color.rgb*(1+.62*glint),i.color.a*alpha);
             }
             ENDHLSL
         }

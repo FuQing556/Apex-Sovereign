@@ -14,6 +14,7 @@ Shader "Apex/Marina Light Shaft" {
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ MARINA_LOW_BEAMS
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             CBUFFER_START(UnityPerMaterial)
@@ -42,8 +43,23 @@ Shader "Apex/Marina Light Shaft" {
                 float depth=SampleSceneDepth(GetNormalizedScreenSpaceUV(i.clip));
                 float opaque=LinearEyeDepth(depth,_ZBufferParams)/max(.001,-mul((float3x3)UNITY_MATRIX_V,ray).z);
                 float visible=max(0,min(leave,opaque)-entry);
-                // Six midpoint samples integrate the actual chord through a
-                // soft cone up to the first opaque pixel, including the car.
+                if(visible<=0) return 0;
+                #if defined(MARINA_LOW_BEAMS)
+                    // Two lenses share one shallow volume. Local +Z points towards the ground.
+                    // The depth buffer clips the light against the bonnet, traffic and road.
+                    float scatter=0;
+                    [unroll] for(int k=0;k<4;k++){
+                        float3 p=origin+dir*(entry+visible*((k+.5)*.25));
+                        float t=saturate(p.y+.5);
+                        float2 offsets=(p.x+float2(-.064,.064))/(.018+.41*t);
+                        float vertical=p.z/(.044+.43*t);
+                        float2 shape=saturate(1-offsets*offsets-vertical*vertical);
+                        float cutoff=smoothstep(-.54,-.13,vertical);
+                        scatter+=dot(shape,shape)*cutoff*(1-smoothstep(.28,1,t))/(1+9*t*t);
+                    }
+                    return half4(_Scattering.rgb*(scatter*visible*.25*_MarinaRainAmount),0);
+                #else
+                // Integrate only the air between the first volume face and the opaque surface.
                 float tau=0;
                 [unroll] for(int j=0;j<6;j++) {
                     float3 p=origin+dir*(entry+visible*((j+.5)/6));
@@ -51,11 +67,17 @@ Shader "Apex/Marina Light Shaft" {
                     float radius=.5*lerp(_Lens,1,t);
                     float radial=dot(p.xz,p.xz)/(radius*radius);
                     float section=saturate(1-radial);
-                    tau+=section*section*(1-smoothstep(.48,1,t))/(1+6*t*t);
+                    float wet=_MarinaRainAmount;
+                    tau+=section*lerp(section,1,wet*.54)*
+                         (1-smoothstep(lerp(.48,.65,wet),1,t))/(1+lerp(6,3.5,wet)*t*t);
                 }
                 float range=100+_Length*4.3;
                 float fade=1-smoothstep(range,range*1.65,entry);
-                return half4(_Scattering.rgb*(tau*visible*(fade/6))*(1+.46*_MarinaRainAmount),0);
+                float3 axis=normalize(TransformObjectToWorldDir(float3(0,1,0)));
+                float intoLight=saturate(dot(axis,-ray));
+                float wetGain=lerp(2.55,3.8,intoLight*intoLight);
+                return half4(_Scattering.rgb*(tau*visible*(fade/6))*lerp(1,wetGain,_MarinaRainAmount),0);
+                #endif
             }
             ENDHLSL
         }

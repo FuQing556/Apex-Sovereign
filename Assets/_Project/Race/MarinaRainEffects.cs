@@ -45,6 +45,8 @@ public sealed class MarinaRainEffects : MonoBehaviour {
     Quaternion lastRotation;
     static readonly int PreviousToCurrent=Shader.PropertyToID("_RainPreviousToCurrent");
     const float Exposure=.016f;
+    internal static readonly Vector3 FallVelocity=new(4.8f,-11f,-3.8f);
+    readonly MarinaCarWater carWater=new();
     Vector2Int firstCell;
     bool validGrid,validView,detailed,filling;
     int splashDirection;
@@ -53,7 +55,10 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         if(detailed==full)return;
         detailed=full;
         if(fieldFilter)SelectField();
+        if(spray){var main=spray.main;main.maxParticles=SprayCapacity;}
     }
+    // 16 contacts × upper rate × longest lifetime, plus a frame of headroom.
+    int SprayCapacity=>detailed?256:160;
     void SelectField(){
         int index=detailed?1:0;
         if(!fields[index])fields[index]=MakeDrops(detailed?9:5);
@@ -93,7 +98,7 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         var waterShader=Resources.Load<Shader>("MarinaWaterDrops");
         if(!fieldShader || !waterShader){Debug.LogError("Missing Marina Bay precipitation shaders.",this);enabled=false;return;}
         rain=new Material(fieldShader){name="Marina falling rain"};
-        rain.SetVector("_RainVelocity",new Vector4(4.8f,-11f,-3.8f,Exposure));
+        rain.SetVector("_RainVelocity",new Vector4(FallVelocity.x,FallVelocity.y,FallVelocity.z,Exposure));
         water=new Material(waterShader){name="Marina surface water"};
         var pipeline=GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
         water.SetFloat("_RainSoftDepth",pipeline && pipeline.supportsCameraDepthTexture?1:0);
@@ -119,14 +124,14 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         ringMesh.vertices=new[]{new Vector3(-.5f,0,-.5f),new Vector3(-.5f,0,.5f),new Vector3(.5f,0,.5f),new Vector3(.5f,0,-.5f)};
         ringMesh.uv=new[]{Vector2.zero,Vector2.up,Vector2.one,Vector2.right};
         ringMesh.triangles=new[]{0,1,2,0,2,3};
-        // A soft sheet with its leading lip at the contact patch. A planar
-        // strip has no hard silhouette ridge when seen across an AI car's wake.
-        // The particle's local z follows the travelled path, including in reverse.
-        sprayMesh=new Mesh{name="Trailing wheel water sheet"};
-        sprayMesh.vertices=new[]{new Vector3(-.50f,.35f,-1),new Vector3(.64f,.35f,-1),
-                                 new Vector3(-.28f,0,.12f),new Vector3(.28f,0,.12f)};
-        sprayMesh.uv=new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one};
-        sprayMesh.triangles=new[]{0,2,1,1,2,3};
+        // A tyre-width mouth opens into a low crest, then breaks into droplets.
+        // Local -Z runs back and outboard from the moving contact patch.
+        sprayMesh=new Mesh{name="Wheel spray fan"};
+        sprayMesh.vertices=new[]{new Vector3(-.50f,.25f,-1),new Vector3(.50f,.25f,-1),
+                                 new Vector3(-.36f,.67f,-.50f),new Vector3(.36f,.67f,-.50f),
+                                 new Vector3(-.09f,0,0),new Vector3(.09f,0,0)};
+        sprayMesh.uv=new[]{Vector2.zero,Vector2.right,new Vector2(0,.5f),new Vector2(1,.5f),Vector2.up,Vector2.one};
+        sprayMesh.triangles=new[]{0,2,1,1,2,3,2,4,3,3,4,5};
         splashes=MakeEmitter("Raindrop impacts",true);
         spray=MakeEmitter("Wheel water spray",false);
         session=FindAnyObjectByType<RaceSession>();
@@ -157,7 +162,8 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         var ps=node.AddComponent<ParticleSystem>();ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
         var main=ps.main;main.simulationSpace=ParticleSystemSimulationSpace.World;main.playOnAwake=false;
         main.startSize3D=!rings;main.startRotation3D=!rings;
-        main.maxParticles=rings?100:640;main.startLifetime=1;main.cullingMode=ParticleSystemCullingMode.AlwaysSimulate;
+        if(!rings)main.gravityModifier=.45f;
+        main.maxParticles=rings?100:SprayCapacity;main.startLifetime=1;main.cullingMode=ParticleSystemCullingMode.AlwaysSimulate;
         var rate=ps.emission;rate.enabled=false;var shape=ps.shape;shape.enabled=false;
         var size=ps.sizeOverLifetime;size.enabled=true;
         size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.Linear(0,rings?.23f:.86f,1,1.22f));
@@ -281,7 +287,22 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         }
     }
 
-    void WheelSpray(RaceCar car,int slot,float dt,Vector3 observer){
+    float FilmAt(Color32 cell,float y){
+        // Roofs intercept fresh rain; tyres can still carry water underneath.
+        if(cell.b==0 && roadY-16+cell.r+cell.g/256f>y+1.3f)return .22f;
+        return Mathf.Lerp(.58f,1,cell.b/255f);
+    }
+    float WaterFilm(Vector3 point,NativeArray<Color32> ground,int width,int height){
+        float u=(point.x-groundOrigin.x)/groundCell-.5f,v=(point.z-groundOrigin.y)/groundCell-.5f;
+        int x=Mathf.FloorToInt(u),z=Mathf.FloorToInt(v);
+        if(x<0 || z<0 || x>=width-1 || z>=height-1)return .60f;
+        int i=z*width+x;u-=x;v-=z;
+        float a=Mathf.Lerp(FilmAt(ground[i],point.y),FilmAt(ground[i+1],point.y),u);
+        float b=Mathf.Lerp(FilmAt(ground[i+width],point.y),FilmAt(ground[i+width+1],point.y),u);
+        return Mathf.Lerp(a,b,v);
+    }
+
+    void WheelSpray(RaceCar car,int slot,float dt,Vector3 observer,NativeArray<Color32> ground){
         float distanceSq=car?(car.transform.position-observer).sqrMagnitude:float.MaxValue;
         const float far=58;
         if(!car || !car.Chassis || distanceSq>far*far){
@@ -290,33 +311,48 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         }
         float emission=(detailed?45:28)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(16,far,Mathf.Sqrt(distanceSq))));
         var velocityWS=car.VisualVelocity;var carRight=car.transform.right;
+        float staticWheelLoad=Mathf.Max(1,car.Chassis.mass*Physics.gravity.magnitude*.25f);
+        int mapWidth=shelter.width,mapHeight=shelter.height;
         for(int wheel=0;wheel<4;wheel++){
             ref TyreTrail trail=ref tyreTrails[slot*4+wheel];
             if(!car.TyreContact(wheel,out var contact,out var point,out var normal,out _) ||
                (contact.cover!=RoadCover.Asphalt && contact.cover!=RoadCover.Kerb)){trail=default;continue;}
-            var velocity=Vector3.ProjectOnPlane(velocityWS,normal);
+            var velocity=Vector3.ProjectOnPlane(car.Replica?velocityWS:car.Chassis.GetPointVelocity(point),normal);
             float speed=velocity.magnitude;
-            float wet=amount*Mathf.SmoothStep(0,1,Mathf.InverseLerp(3,30,speed));
             if(trail.car!=car || trail.generation!=car.ResetGeneration || (trail.last-point).sqrMagnitude>Mathf.Pow(1.2f+speed*dt*2,2)){
                 trail=new TyreTrail{car=car,generation=car.ResetGeneration,last=point,carry=Mathf.Repeat((wheel+.5f)*.37f+slot*.19f,1)};
             }
-            float budget=dt*emission*wet;
+            if(speed<2.5f){trail.last=point;continue;}
+            float rolling=Mathf.SmoothStep(0,1,Mathf.InverseLerp(2.5f,24,speed));
+            float film=WaterFilm(point,ground,mapWidth,mapHeight);
+            float scrub=Mathf.InverseLerp(1.5f,11,contact.slip);
+            float load=Mathf.Clamp01(contact.load/staticWheelLoad-.62f);
+            // These signals are present at remote and simulated wheels alike.
+            // Hard braking transfers load to the fronts; a sliding rear can
+            // still throw water independently without a front-axle assumption.
+            float burst=Mathf.Clamp01(scrub*.80f+load*(car.BrakeLampsOn?.76f:.24f));
+            float wet=amount*rolling*film;
+            float rate=emission*Mathf.Clamp01(wet*(1+.46f*burst));
+            float budget=dt*rate;
             float total=trail.carry+budget;int count=Mathf.FloorToInt(total);
             if(count==0){trail.carry=total;trail.last=point;continue;}
             var outward=Vector3.ProjectOnPlane(carRight*(wheel%2==0?-1:1),normal).normalized;
-            float spacing=speed/Mathf.Max(emission*wet,7);
-            float length=Mathf.Clamp(2.24f*spacing,1.05f,3.45f);
-            var travel=Quaternion.LookRotation(velocity,normal);
+            float spacing=speed/Mathf.Max(rate,7);
+            float length=Mathf.Clamp(1.48f*spacing,.66f,1.65f);
+            var heading=velocity/speed;
+            float splay=.26f+.44f*burst+.18f*film;
+            var travel=Quaternion.LookRotation(heading-outward*splay,normal);
             for(int j=0;j<count;j++){
                 float fraction=(j+1-trail.carry)/budget;
-                var wakeVelocity=velocity*Range(.055f,.15f)+outward*Range(.6f,2.65f)*wet+normal*Range(.38f,1.50f)*wet;
+                var wakeVelocity=velocity*Range(.10f,.18f)+outward*Range(1.8f,3.4f)*wet*(1+.65f*burst)
+                                 +normal*Range(.28f,1.10f)*wet;
                 float age=(1-fraction)*dt;
-                var ribbon=travel*Quaternion.Euler(0,Range(-8,8),Range(-47,47));
+                var ribbon=travel*Quaternion.Euler(0,Range(-6,6),0);
                 var e=new ParticleSystem.EmitParams{
-                    position=Vector3.Lerp(trail.last,point,fraction)+normal*.13f+outward*Range(-.05f,.13f)+wakeVelocity*age,
-                    velocity=wakeVelocity,startLifetime=Range(.23f,.39f)-age,
-                    startSize3D=new Vector3(Range(.63f,1.0f),Range(.35f,.81f),length*Range(.86f,1.12f)),
-                    rotation3D=ribbon.eulerAngles,startColor=new Color(1,Range(0,1),1,Range(.15f,.23f)*wet)};
+                    position=Vector3.Lerp(trail.last,point,fraction)+normal*.064f+outward*.11f+wakeVelocity*age,
+                    velocity=wakeVelocity,startLifetime=Range(.18f,.28f)-age,
+                    startSize3D=new Vector3(Range(.59f,.88f)*(1+.42f*burst),(.26f+.40f*wet+.28f*burst)*Range(.85f,1.13f),length*Range(.86f,1.12f)),
+                    rotation3D=ribbon.eulerAngles,startColor=new Color(burst,Range(0,1),1,Range(.43f,.62f)*wet)};
                 spray.Emit(e,1);
             }
             trail.last=point;trail.carry=total-count;
@@ -342,6 +378,7 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         if(amount<=0)return;
         using var sample=UpdateCost.Auto();
         if(!volume){Prepare();if(!volume)return;}
+        carWater.Update(session);
         if(!view || !view.isActiveAndEnabled)view=Camera.main;
         if(!view){volume.gameObject.SetActive(false);validView=false;return;}
         if(!volume.gameObject.activeSelf){volume.gameObject.SetActive(true);splashes.Play(false);spray.Play(false);}
@@ -362,10 +399,11 @@ public sealed class MarinaRainEffects : MonoBehaviour {
         dt=Mathf.Min(dt,.1f);
         RoadImpacts(dt,pos);
         if(!session)return;
+        var ground=shelter.GetPixelData<Color32>(0);
         if(session.Grid!=null){
             var entries=session.Grid.entries;
-            for(int i=0;i<Mathf.Min(4,entries.Length);i++)WheelSpray(entries[i].car,i,dt,pos);
-        }else WheelSpray(session.Car,0,dt,pos);
+            for(int i=0;i<Mathf.Min(4,entries.Length);i++)WheelSpray(entries[i].car,i,dt,pos,ground);
+        }else WheelSpray(session.Car,0,dt,pos,ground);
     }
 
     void OnDestroy(){
