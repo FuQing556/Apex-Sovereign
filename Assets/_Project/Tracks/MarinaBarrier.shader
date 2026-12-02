@@ -57,5 +57,7 @@ Shader "Apex/Marina Precast Barrier" {
             ENDHLSL
         }
         UsePass "Apex/Marina District/StreetShadow"
+        UsePass "Apex/Marina District/CityDepth"
+        UsePass "Apex/Marina District/CityDepthNormals"
     }
 }

@@ -4671,7 +4671,7 @@ GameObject:
   - component: {fileID: 252155958}
   - component: {fileID: 252155957}
   m_Layer: 0
-  m_Name: Marina quay and grandstand 2
+  m_Name: D2 - River mouth and cargo anchorage
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4685,8 +4685,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 252155955}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.027981253, y: 0.7781998, z: 0.03476051, w: 0.62642944}
-  m_LocalPosition: {x: 831.86017, y: 26.698168, z: -183.018}
+  m_LocalRotation: {x: 0.009108019, y: 0.9572613, z: 0.030327605, w: -0.28748575}
+  m_LocalPosition: {x: 50.174316, y: 43.62677, z: -469.5197}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4704,7 +4704,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: 50608040324d7b84286e2855adb39021, type: 2}
+  route: {fileID: 11400000, guid: 9e80da82226f5c8e919c0afde63a28c1, type: 2}
   cruiseKph: 271
   routeOffset01: 0.493
   sweep: {x: 0, y: 0, z: 0}
@@ -8121,7 +8121,7 @@ GameObject:
   - component: {fileID: 390659241}
   - component: {fileID: 390659240}
   m_Layer: 0
-  m_Name: Arcades and inland square 1
+  m_Name: B1 - Arcades and inland square
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8135,8 +8135,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 390659238}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.000279165, y: -0.7404708, z: -0.000307569, w: 0.6720884}
-  m_LocalPosition: {x: 369.47278, y: 19.977594, z: 55.84305}
+  m_LocalRotation: {x: -0.0028494445, y: 0.7156918, z: 0.0029199761, w: 0.6984043}
+  m_LocalPosition: {x: -38.151947, y: 31.100363, z: -18.57546}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -9380,7 +9380,7 @@ GameObject:
   - component: {fileID: 443598911}
   - component: {fileID: 443598910}
   m_Layer: 0
-  m_Name: Arcades and inland square 3
+  m_Name: B3 - Gallery blocks and terraces
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9394,8 +9394,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 443598908}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.1548841, y: 0.7579587, z: 0.19468679, w: 0.60299796}
-  m_LocalPosition: {x: 201.18964, y: 47.16453, z: -45.609184}
+  m_LocalRotation: {x: 0.0519083, y: -0.6556675, z: 0.045264646, w: 0.75190216}
+  m_LocalPosition: {x: 230.14273, y: 46.834484, z: -102.07574}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -9413,7 +9413,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: 03d70f3267b4a25418aaa2086afd4e4c, type: 2}
+  route: {fileID: 11400000, guid: db89095cde6b5bc39bf2ba414b1069ee, type: 2}
   cruiseKph: 270
   routeOffset01: 0.787
   sweep: {x: 0, y: 0, z: 0}
@@ -12018,7 +12018,7 @@ GameObject:
   - component: {fileID: 608792876}
   - component: {fileID: 608792875}
   m_Layer: 0
-  m_Name: Paddock and hotel roofs 2
+  m_Name: A2 - North tower courts
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -12032,8 +12032,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 608792873}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.002801691, y: -0.59353286, z: -0.0020662167, w: 0.80480224}
-  m_LocalPosition: {x: 706.3274, y: 23.902702, z: 413.9634}
+  m_LocalRotation: {x: 0.014722689, y: 0.845981, z: -0.023390051, w: 0.5324963}
+  m_LocalPosition: {x: 793.04443, y: 56.28241, z: 489.46292}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -12051,7 +12051,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: aacf3db0b28829f41b7650283413adb9, type: 2}
+  route: {fileID: 11400000, guid: 1dc2a00a390f50b29cfc2531098012cc, type: 2}
   cruiseKph: 259
   routeOffset01: 0.354
   sweep: {x: 55, y: 0, z: 0}
@@ -14209,7 +14209,7 @@ GameObject:
   - component: {fileID: 770514850}
   - component: {fileID: 770514849}
   m_Layer: 0
-  m_Name: Marina quay and grandstand 1
+  m_Name: D1 - Marina quay and grandstand
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -14223,8 +14223,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 770514847}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.004884021, y: 0.7765729, z: 0.006020508, w: 0.6299797}
-  m_LocalPosition: {x: 25.645916, y: 18.06119, z: -223.78876}
+  m_LocalRotation: {x: -0.08774669, y: 0.7274936, z: 0.09473139, w: 0.6738543}
+  m_LocalPosition: {x: 344.09653, y: 46.66877, z: -38.346}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -18078,7 +18078,7 @@ GameObject:
   - component: {fileID: 979338131}
   - component: {fileID: 979338130}
   m_Layer: 0
-  m_Name: Paddock and hotel roofs 1
+  m_Name: A1 - Paddock and hotel roofs
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -18092,8 +18092,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 979338128}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.01869071, y: -0.00065879064, z: 0.00001231542, w: 0.9998251}
-  m_LocalPosition: {x: 825.94446, y: 22.299677, z: -86.1835}
+  m_LocalRotation: {x: -0.012139863, y: 0.8046615, z: 0.016462397, w: 0.5933814}
+  m_LocalPosition: {x: 513.2778, y: 32.510605, z: -83.88796}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -21748,7 +21748,7 @@ GameObject:
   - component: {fileID: 1191099213}
   - component: {fileID: 1191099212}
   m_Layer: 0
-  m_Name: Marina quay and grandstand 3
+  m_Name: D3 - Outer harbour and ship channel
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -21762,8 +21762,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1191099210}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.000072154915, y: -0.69280165, z: -0.0000693206, w: 0.72112817}
-  m_LocalPosition: {x: 161.90259, y: 19.79638, z: -327.29507}
+  m_LocalRotation: {x: 0.017858846, y: 0.78125376, z: 0.022375338, w: -0.6235567}
+  m_LocalPosition: {x: 475.59164, y: 31.444168, z: -406.5901}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -21781,7 +21781,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: 50608040324d7b84286e2855adb39021, type: 2}
+  route: {fileID: 11400000, guid: d924c3f8a2eb5a52bd630539a91f3277, type: 2}
   cruiseKph: 278
   routeOffset01: 0.81
   sweep: {x: 0, y: 0, z: 0}
@@ -28335,7 +28335,7 @@ GameObject:
   - component: {fileID: 1596204451}
   - component: {fileID: 1596204450}
   m_Layer: 0
-  m_Name: Civic blocks and river crossing 1
+  m_Name: C1 - Civic blocks and river crossing
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -28349,8 +28349,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1596204448}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.0013663021, y: 0.97534335, z: 0.006040694, w: -0.22060606}
-  m_LocalPosition: {x: -622.7354, y: 20.599747, z: 1.1351691}
+  m_LocalRotation: {x: 0.0761485, y: 0.92207587, z: -0.23686624, w: 0.29643184}
+  m_LocalPosition: {x: -639.2431, y: 52.822937, z: 206.18005}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -28882,7 +28882,7 @@ GameObject:
   - component: {fileID: 1606826563}
   - component: {fileID: 1606826562}
   m_Layer: 0
-  m_Name: Civic blocks and river crossing 3
+  m_Name: C3 - Northwest civic roofs
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -28896,8 +28896,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1606826560}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.055098232, y: 0.32494086, z: 0.018967008, w: 0.9439375}
-  m_LocalPosition: {x: -452.15796, y: 26.046995, z: 2.7977588}
+  m_LocalRotation: {x: 0.19945146, y: -0.5894244, z: 0.15313686, w: 0.76768947}
+  m_LocalPosition: {x: -788.326, y: 97.26274, z: 292.2039}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -28915,7 +28915,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: 072f141ff906dd047938e160c56a9e2f, type: 2}
+  route: {fileID: 11400000, guid: 5aea7c89c2ec57b58bfa22912354e0b9, type: 2}
   cruiseKph: 274
   routeOffset01: 0.897
   sweep: {x: 0, y: 0, z: 0}
@@ -32489,7 +32489,7 @@ GameObject:
   - component: {fileID: 1774174925}
   - component: {fileID: 1774174924}
   m_Layer: 0
-  m_Name: Paddock and hotel roofs 3
+  m_Name: A3 - Eastern quay warehouses
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -32503,8 +32503,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1774174922}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.11804532, y: 0.78558254, z: 0.15812898, w: 0.5864475}
-  m_LocalPosition: {x: 615.62897, y: 53.64853, z: 2.450635}
+  m_LocalRotation: {x: -0.018540744, y: 0.7442252, z: -0.020676505, w: -0.6673511}
+  m_LocalPosition: {x: 744.49023, y: 42.700825, z: -359.16202}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -32522,7 +32522,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: aacf3db0b28829f41b7650283413adb9, type: 2}
+  route: {fileID: 11400000, guid: 68b5fb615a0b54cf8629734124d7c52a, type: 2}
   cruiseKph: 266
   routeOffset01: 0.704
   sweep: {x: 0, y: 0, z: 0}
@@ -33829,7 +33829,7 @@ GameObject:
   - component: {fileID: 1817308700}
   - component: {fileID: 1817308699}
   m_Layer: 0
-  m_Name: Civic blocks and river crossing 2
+  m_Name: C2 - West pier and depot blocks
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -33843,8 +33843,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1817308697}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.003940789, y: 0.7445228, z: 0.004395049, w: 0.66757095}
-  m_LocalPosition: {x: -489.25238, y: 23.747198, z: -328.1067}
+  m_LocalRotation: {x: 0.00038555937, y: 0.10694195, z: -4.1470295e-05, w: 0.9942652}
+  m_LocalPosition: {x: -582.0948, y: 42.688484, z: -320.46518}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -33862,7 +33862,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: 072f141ff906dd047938e160c56a9e2f, type: 2}
+  route: {fileID: 11400000, guid: 7ebb9fc661de524f9e0a360a02c9808a, type: 2}
   cruiseKph: 267
   routeOffset01: 0.542
   sweep: {x: 0, y: 0, z: 0}
@@ -36551,7 +36551,7 @@ GameObject:
   - component: {fileID: 1955263755}
   - component: {fileID: 1955263754}
   m_Layer: 0
-  m_Name: Arcades and inland square 2
+  m_Name: B2 - North market terraces
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -36565,8 +36565,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1955263752}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.0021300002, y: 0.8757354, z: -0.0038637696, w: -0.48277122}
-  m_LocalPosition: {x: -247.66049, y: 23.615868, z: 183.38892}
+  m_LocalRotation: {x: 0.22972868, y: 0.37178242, z: -0.09549725, w: 0.8943617}
+  m_LocalPosition: {x: -104.07517, y: 60.950497, z: 172.14519}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -36584,7 +36584,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c9c938b91c8224d92b2f4574abcbca, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Apex.MarinaBroadcastDrone
-  route: {fileID: 11400000, guid: 03d70f3267b4a25418aaa2086afd4e4c, type: 2}
+  route: {fileID: 11400000, guid: 18a7297e2a345fbabadd85e1a0ab78b5, type: 2}
   cruiseKph: 263
   routeOffset01: 0.444
   sweep: {x: 0, y: 0, z: 0}

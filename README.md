@@ -4,6 +4,8 @@
 
 [观看山脊赛道实机演示（哔哩哔哩）](https://www.bilibili.com/video/BV1VEyHz1EXb/)
 
+[开发指南（项目 Skill）](docs/skills/apex-racing/SKILL.md) 汇总工程入口、车辆与界面的设计取舍、赛道打磨过程，以及用同一驾驶记录复核效果的方法。
+
 ## 运行工程
 
 1. 克隆仓库，在 Unity Hub 中添加仓库根目录，使用 **Unity 6000.6.0f1** 打开。首次打开需要联网还原 Packages 依赖，其中 Unity MCP 通过 Git 下载。

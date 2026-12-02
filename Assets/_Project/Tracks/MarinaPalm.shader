@@ -3,11 +3,7 @@ Shader "Apex/Marina Palm" {
     SubShader {
         Tags { "RenderType"="TransparentCutout" "Queue"="AlphaTest" "RenderPipeline"="UniversalPipeline" }
         Cull Off
-        Pass {
-            HLSLPROGRAM
-            #pragma vertex Vert
-            #pragma fragment Frag
-            #pragma target 3.5
+        HLSLINCLUDE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "MarinaLighting.hlsl"
             TEXTURE2D(_Leaf); SAMPLER(sampler_Leaf);
@@ -31,9 +27,18 @@ Shader "Apex/Marina Palm" {
                 o.n.xz-=wind*lengthWeight*strength*(.23*gust+.10*tip);
                 o.uv=v.uv;o.ink=v.ink.rgb;return o;
             }
+            half4 ReadLeaf(float2 uv){
+                half4 leaf=SAMPLE_TEXTURE2D(_Leaf,sampler_Leaf,uv);
+                clip(leaf.a-.30);return leaf;
+            }
+        ENDHLSL
+        Pass {
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma target 3.5
             half4 Frag(Out i):SV_Target {
-                half4 leaf=SAMPLE_TEXTURE2D(_Leaf,sampler_Leaf,i.uv);
-                clip(leaf.a-.30);
+                half4 leaf=ReadLeaf(i.uv);
                 #if defined(UNITY_COLORSPACE_GAMMA)
                 leaf.rgb=SRGBToLinear(leaf.rgb);
                 #endif
@@ -49,6 +54,31 @@ Shader "Apex/Marina Palm" {
                 colour+=glint*(float3(.018,.038,.05)+spill*.12);
                 return MarinaOutput(colour,i.p);
             }
+            ENDHLSL
+        }
+        Pass {
+            Name "LeafDepth"
+            Tags {"LightMode"="DepthOnly"}
+            ZWrite On ColorMask R
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment Depth
+            half4 Depth(Out i):SV_Target { ReadLeaf(i.uv);return 0; }
+            ENDHLSL
+        }
+        Pass {
+            Name "LeafNormals"
+            Tags {"LightMode"="DepthNormalsOnly"}
+            ZWrite On
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment Normals
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
+            #include "MarinaDepth.hlsl"
+            MarinaDepthOutput Normals(Out i){ReadLeaf(i.uv);return MarinaNormalOutput(i.n);}
             ENDHLSL
         }
     }

@@ -49,6 +49,13 @@ Shader "Apex/Marina Light Shaft" {
                 float leave=min(farBox.x,min(farBox.y,farBox.z));
                 float depth=SampleSceneDepth(GetNormalizedScreenSpaceUV(i.clip));
                 float opaque=LinearEyeDepth(depth,_ZBufferParams)/max(.001,-mul((float3x3)UNITY_MATRIX_V,ray).z);
+                #if defined(MARINA_PATROL)
+                    // Derivatives need the whole pixel quad, including lanes whose cone is occluded.
+                    float3 hit=eye+ray*opaque;
+                    float3 surfaceNormal=cross(ddy(hit),ddx(hit));
+                    surfaceNormal*=rsqrt(max(1e-12,dot(surfaceNormal,surfaceNormal)));
+                    surfaceNormal=faceforward(surfaceNormal,ray,surfaceNormal);
+                #endif
                 float visible=max(0,min(leave,opaque)-entry);
                 if(visible<=0) return 0;
                 #if defined(MARINA_LOW_BEAMS)
@@ -66,9 +73,6 @@ Shader "Apex/Marina Light Shaft" {
                     }
                     return half4(_Scattering.rgb*(scatter*visible*.25*_MarinaRainAmount),0);
                 #elif defined(MARINA_PATROL)
-                    float3 hit=eye+ray*opaque;
-                    float3 surfaceNormal=cross(ddy(hit),ddx(hit));
-                    surfaceNormal*=rsqrt(max(1e-12,dot(surfaceNormal,surfaceNormal)));
                     float3 axis=TransformObjectToWorldDir(float3(0,1,0));
                     float3 light=0;
                     float planeEye=dot(eye,_PatrolStopPlane.xyz)+_PatrolStopPlane.w;
@@ -79,12 +83,13 @@ Shader "Apex/Marina Light Shaft" {
                         float radius=.5*lerp(_Lens,1,t);
                         float rr=dot(h.xz,h.xz)/(radius*radius);
                         if(rr<1){
-                            float pool=(1-smoothstep(.06,1,rr))/(.75+2.3*t*t);
-                            float facing=abs(dot(surfaceNormal,axis));
+                            float pool=(1-smoothstep(.12,1,rr))/(1+.70*t*t);
+                            float facing=saturate(-dot(surfaceNormal,axis));
                             // The illuminated receiver keeps its existing markings,
-                            // paint and aggregate. Only pixels inside the pool read colour.
+                            // paint and aggregate. The projector keeps a narrow footprint
+                            // at long range; low-angle asphalt should still catch its centre.
                             float3 base=SampleSceneColor(GetNormalizedScreenSpaceUV(i.clip));
-                            light=pool*facing*(float3(.089,.086,.080)+min(base,.44)*1.55);
+                            light=pool*sqrt(facing)*(float3(.22,.222,.216)+min(base,.50)*1.24);
                         }
                     }
                     float end=min(leave,opaque);
@@ -97,11 +102,14 @@ Shader "Apex/Marina Light Shaft" {
                     // when the camera sees the cone almost side-on.
                     float span=max(0,end-entry);
                     float3 start=origin+dir*entry;
-                    float slope=.5*(1-_Lens),r0=.5*_Lens+slope*(start.y+.5),dr=slope*dir.y;
-                    float qa=dot(dir.xz,dir.xz)-dr*dr;
-                    float qb=dot(start.xz,dir.xz)-r0*dr;
+                    // Solve on the segment [0,1]. The coefficients then stay well scaled
+                    // for both a drone overhead and a long, nearly axial line of sight.
+                    float3 segment=dir*span;
+                    float slope=.5*(1-_Lens),r0=.5*_Lens+slope*(start.y+.5),dr=slope*segment.y;
+                    float qa=dot(segment.xz,segment.xz)-dr*dr;
+                    float qb=dot(start.xz,segment.xz)-r0*dr;
                     float qc=dot(start.xz,start.xz)-r0*r0;
-                    float low=0,high=span;
+                    float low=0,high=1;
                     if(abs(qa)>.0000002){
                         float disc=qb*qb-qa*qc;
                         if(disc<0){if(qa>0)high=0;}
@@ -110,14 +118,14 @@ Shader "Apex/Marina Light Shaft" {
                             float first=min(roots.x,roots.y),last=max(roots.x,roots.y);
                             if(qa>0){low=max(low,first);high=min(high,last);}
                             else if(qc>0)low=max(low,last);
-                            else if((qa*span+2*qb)*span+qc>0)high=min(high,first);
+                            else if(qa+2*qb+qc>0)high=min(high,first);
                         }
                     }else if(abs(qb)>.0000002){
                         float root=-qc/(2*qb);
                         if(qb>0)high=min(high,root);else low=max(low,root);
                     }else if(qc>0)high=0;
-                    entry+=low;
-                    float chord=max(0,high-low);
+                    entry+=low*span;
+                    float chord=max(0,high-low)*span;
                     float tau=0;
                     int samples=_MarinaEconomyRain>.5?2:4;
                     float stepLength=chord/samples;
@@ -125,10 +133,22 @@ Shader "Apex/Marina Light Shaft" {
                         float3 h=origin+dir*(entry+stepLength*(j+.5));
                         float t=saturate(h.y+.5),radius=.5*lerp(_Lens,1,t);
                         float scatter=saturate(1-dot(h.xz,h.xz)/(radius*radius));
-                        tau+=scatter*scatter*lerp(1.85,1,t)/(1+3.5*t*t);
+                        tau+=scatter*scatter*lerp(1.35,1,t)/(1+1.25*t*t);
                     }
-                    light+=_Scattering.rgb*(tau*stepLength)*lerp(1,3.05,_MarinaRainAmount);
-                    return half4(light*(_PatrolLampGain*(1-smoothstep(118,160,entry))),0);
+                    // A long look up the cone used to add radiance linearly for every
+                    // metre of mist, turning the chase view white as the beam crossed it.
+                    // Bound the air contribution separately from the pool on the road.
+                    float nearMist=1-smoothstep(.5,8,entry);
+                    float lookingUpBeam=smoothstep(.65,.98,-dot(ray,axis));
+                    float glare=max(nearMist,.82*lookingUpBeam);
+                    float ceiling=lerp(lerp(.115,.16,_MarinaRainAmount),.022,glare);
+                    float peak=max(.0001,max(_Scattering.r,max(_Scattering.g,_Scattering.b)));
+                    float density=peak*tau*stepLength*lerp(1,3.05,_MarinaRainAmount);
+                    float air=ceiling*(1-exp2(-1.442695*density/ceiling));
+                    light+=_Scattering.rgb*(air/peak);
+                    // The fleet fades whole lamps. A camera-distance fade here used to
+                    // slice an oblique beam in mid-air even while its emitter stayed lit.
+                    return half4(light*_PatrolLampGain,0);
                 #else
                 // Integrate only the air between the first volume face and the opaque surface.
                 float tau=0;

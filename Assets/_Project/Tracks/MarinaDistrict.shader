@@ -251,6 +251,32 @@ Shader "Apex/Marina District" {
             ENDHLSL
         }
         Pass {
+            Name "CityDepth"
+            Tags { "LightMode"="DepthOnly" }
+            ZWrite On ColorMask R
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex MarinaDepthVert
+            #pragma fragment MarinaDepthFrag
+            #pragma shader_feature_local_vertex _ MARINA_FLYER
+            #include "MarinaDepth.hlsl"
+            ENDHLSL
+        }
+        Pass {
+            Name "CityDepthNormals"
+            Tags { "LightMode"="DepthNormalsOnly" }
+            ZWrite On
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex MarinaDepthVert
+            #pragma fragment MarinaNormalsFrag
+            #pragma shader_feature_local_vertex _ MARINA_FLYER
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
+            #include "MarinaDepth.hlsl"
+            ENDHLSL
+        }
+        Pass {
             Name "StreetShadow"
             Tags { "LightMode"="ShadowCaster" }
             ColorMask 0

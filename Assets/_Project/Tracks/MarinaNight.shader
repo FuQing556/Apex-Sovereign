@@ -309,5 +309,7 @@ Shader "Apex/Marina Night" {
             ENDHLSL
         }
         UsePass "Apex/Marina District/StreetShadow"
+        UsePass "Apex/Marina District/CityDepth"
+        UsePass "Apex/Marina District/CityDepthNormals"
     }
 }

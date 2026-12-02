@@ -45,6 +45,21 @@ public static class MarinaPatrolBake {
         }
     }
 
+    [MenuItem("Apex/Maps/Bake Marina patrol optical surfaces")]
+    public static void BakeOpticalReceivers(){
+        if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Bake patrol optics in Edit Mode.");
+        var scene=SceneManager.GetSceneByPath(ScenePath);bool opened=!scene.isLoaded;
+        if(opened)scene=EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Additive);
+        try{
+            var course=scene.GetRootGameObjects().SelectMany(o=>o.GetComponentsInChildren<Circuit>()).Single();
+            var air=AssetDatabase.LoadAssetAtPath<MarinaPatrolAirspace>(Folder+"Patrol - city airspace.asset");
+            MarinaPatrolOcclusionBake.Store(course,air);
+            AssetDatabase.SaveAssetIfDirty(air);
+        }finally{
+            if(opened)EditorSceneManager.CloseScene(scene,true);
+        }
+    }
+
     static T Asset<T>(string name) where T:ScriptableObject {
         var path=Folder+name+".asset";var asset=AssetDatabase.LoadAssetAtPath<T>(path);
         if(!asset){asset=ScriptableObject.CreateInstance<T>();asset.name=name;AssetDatabase.CreateAsset(asset,path);}
@@ -60,74 +75,135 @@ public static class MarinaPatrolBake {
         if(!fleet){fleet=new GameObject(Group).transform;fleet.SetParent(course.transform,false);}
         var legacy=course.GetComponentsInChildren<MarinaBroadcastDrone>(true).Where(d=>d.transform.parent!=fleet).ToArray();
         int reused=0;
-        var line=course.mapCenterline;
         float[][] phases={new[]{.035f,.354f,.704f},new[]{.109f,.444f,.787f},new[]{.232f,.542f,.897f},new[]{.153f,.493f,.810f}};
         for(int i=0;i<Names.Length;i++){
-            var route=Asset<MarinaPatrolRoute>("Patrol - "+Names[i]);
-            route.airspace=air;route.points=FlightLine(Knots(line,air,i),air);
-            EditorUtility.SetDirty(route);
             for(int unit=0;unit<3;unit++){
-                string callSign=$"{Names[i]} {unit+1}";
+                var plan=Plans[i*3+unit];
+                var route=BakeRoute(plan,air);
+                string callSign=$"{(char)('A'+i)}{unit+1} - {plan.name}";
                 var node=fleet.Find(callSign);
+                if(!node)node=fleet.Find($"{Names[i]} {unit+1}");
                 if(!node){
                     node=reused<legacy.Length?legacy[reused++].transform:new GameObject(callSign).transform;
-                    node.name=callSign;node.SetParent(fleet,false);
+                    node.SetParent(fleet,false);
                 }
+                node.name=callSign;
                 if(!node.TryGetComponent<MeshFilter>(out var filter))filter=node.gameObject.AddComponent<MeshFilter>();
                 if(!node.TryGetComponent<MeshRenderer>(out var renderer))renderer=node.gameObject.AddComponent<MeshRenderer>();
                 if(!node.TryGetComponent<MarinaBroadcastDrone>(out var drone))drone=node.gameObject.AddComponent<MarinaBroadcastDrone>();
                 filter.sharedMesh=mesh;renderer.sharedMaterial=material;renderer.shadowCastingMode=ShadowCastingMode.Off;
                 renderer.receiveShadows=false;renderer.lightProbeUsage=LightProbeUsage.Off;renderer.reflectionProbeUsage=ReflectionProbeUsage.Off;
                 drone.route=route;drone.routeOffset01=phases[i][unit];drone.cruiseKph=252+i*4+unit*7;
-                var points=route.points;float length=0;
-                for(int j=0;j<points.Length;j++)length+=Vector3.Distance(points[j],points[(j+1)%points.Length]);
-                float remaining=length*drone.routeOffset01;
-                for(int j=0;j<points.Length;j++){
-                    var a=points[j];var b=points[(j+1)%points.Length];float edge=Vector3.Distance(a,b);
-                    if(remaining>edge){remaining-=edge;continue;}
-                    node.localPosition=Vector3.Lerp(a,b,remaining/edge);node.localRotation=Quaternion.LookRotation(b-a);break;
-                }
+                route.Sample(route.LengthMetres*drone.routeOffset01,out var position,out var heading);
+                node.SetLocalPositionAndRotation(position,Quaternion.LookRotation(heading));
             }
         }
         for(int i=reused;i<legacy.Length;i++)Object.DestroyImmediate(legacy[i].gameObject);
     }
 
-    // Low knots cross the carriageway. Each district loop returns via a second
-    // street, the river or a high roof crossing, independent of the race line.
-    static Vector3[] Knots(Vector3[] line,MarinaPatrolAirspace air,int route) {
-        Vector3 Road(int i,float right,float y){
-            var travel=MarinaStreets.Forward(line,i);
-            return line[i]+Vector3.Cross(Vector3.up,travel)*right+Vector3.up*y;
-        }
-        Vector3 Street(float x,float y,float z){
-            var p=new Vector3(x,y,z);var best=p;float cost=float.MaxValue;
-            for(int a=-5;a<=5;a++)for(int b=-5;b<=5;b++){
-                var q=p+new Vector3(6*a,0,6*b);
-                float rise=Mathf.Max(0,Height(air,q)+7-y);
-                float score=rise+Mathf.Sqrt(a*a+b*b)*2f;
-                if(score<cost){best=q;cost=score;}
-            }
-            return best;
-        }
-        return route switch{
-            0=>new[]{Road(1515,-8,25),Road(1578,9,19),Road(54,-9,19),Road(104,8,23),
-                Road(148,-7,24),Road(207,8,21),Road(265,-9,20),Street(540,25,92),
-                new Vector3(588,52,14),Street(689,23,-25),Street(701,28,-141),Road(1483,25,36)},
-            1=>new[]{Road(298,-9,23),Road(369,8,20),Road(435,-9,21),Road(505,10,19),
-                Road(579,-7,24),Road(647,9,23),Street(-272,24,36),
-                // These points follow the surveyed interior avenue: the
-                // two office rows rise well above the aircraft on both sides.
-                new Vector3(-157,22,-18),new Vector3(-80,19,-18),new Vector3(5,19,-18),
-                new Vector3(83,22,-18),Street(159,23,-54),new Vector3(315,51,-66),Street(457,29,-55)},
-            2=>new[]{Road(661,-8,22),Road(737,7,19),Road(810,-9,21),Road(870,9,24),
-                Road(929,-8,22),Road(995,7,24),Road(1053,-11,24),Street(-337,27,-209),
-                new Vector3(-420,57,-156),Street(-508,23,-80),Street(-452,26,3),new Vector3(-390,42,75)},
-            _=>new[]{Road(1065,8,24),Road(1137,-8,22),Road(1203,10,18),Road(1273,-11,20),
-                Road(1350,7,23),Road(1420,-7,20),Road(1502,10,27),Street(693,34,-353),
-                new Vector3(510,51,-347),Street(317,23,-332),Street(101,20,-323),
-                Street(-55,25,-282),new Vector3(-187,40,-273)}
-        };
+    [MenuItem("Apex/Maps/Rebake Marina flight paths only")]
+    public static void BakeSavedRoutes(){
+        if(EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Bake patrols in Edit Mode.");
+        var air=AssetDatabase.LoadAssetAtPath<MarinaPatrolAirspace>(Folder+"Patrol - city airspace.asset");
+        if(!air)throw new InvalidOperationException("Bake the Marina airspace before its flight paths.");
+        foreach(var plan in Plans)AssetDatabase.SaveAssetIfDirty(BakeRoute(plan,air));
     }
+
+    readonly struct FlightPlan {
+        public readonly string name;
+        public readonly float altitudeOffset;
+        public readonly Vector3[] waypoints;
+        public FlightPlan(string name,float altitudeOffset,params Vector3[] waypoints){
+            this.name=name;
+            this.altitudeOffset=altitudeOffset;
+            this.waypoints=waypoints;
+        }
+    }
+
+    static MarinaPatrolRoute BakeRoute(FlightPlan plan,MarinaPatrolAirspace air){
+        var route=Asset<MarinaPatrolRoute>("Patrol - "+plan.name);
+        route.airspace=air;
+        route.points=FlightLine(plan.waypoints,air);
+        // Give intersecting flight paths separate altitudes, including at the
+        // roof envelope where their nominal altitudes might otherwise coincide.
+        for(int i=0;i<route.points.Length;i++)route.points[i].y+=plan.altitudeOffset;
+        EditorUtility.SetDirty(route);
+        return route;
+    }
+
+    // Three separate routes for each district. Coordinates are metres from the
+    // Marina origin; their heights are raised over the surveyed roof envelope.
+    static readonly FlightPlan[] Plans={
+        // Paddock and hotel roofs.
+        new("Paddock and hotel roofs", 0,
+            new(470, 30, -65), new(625, 36, -105), new(718, 31, -35),
+            new(903, 26, -35), new(995, 39, 50), new(978, 59, 155),
+            new(885, 43, 205), new(724, 31, 181), new(706, 36, 93),
+            new(694, 29, 37), new(570, 24, -8)),
+        new("North tower courts", 0,
+            new(410, 35, 288), new(463, 49, 389), new(554, 36, 484),
+            new(718, 58, 515), new(859, 51, 450), new(968, 33, 315),
+            new(894, 38, 264), new(751, 27, 286), new(701, 25, 354),
+            new(625, 35, 340), new(531, 43, 273)),
+        new("Eastern quay warehouses", 6,
+            new(648, 36, -144), new(735, 29, -111), new(848, 35, -104),
+            new(1005, 41, -147), new(1004, 30, -243), new(982, 35, -310),
+            new(900, 43, -337), new(824, 29, -308), new(752, 37, -358),
+            new(638, 26, -349), new(630, 24, -283), new(632, 31, -209)),
+        // Arcades and inland square.
+        new("Arcades and inland square", 12,
+            new(-207, 23, -18), new(-72, 19, -18), new(90, 21, -18),
+            new(190, 24, 18), new(218, 27, 128), new(186, 59, 299),
+            new(72, 67, 399), new(-62, 51, 379), new(-127, 38, 300),
+            new(-103, 30, 169), new(-120, 23, 81), new(-230, 25, 28)),
+        new("North market terraces", 0,
+            new(-537, 52, 475), new(-429, 45, 329), new(-305, 34, 281),
+            new(-293, 25, 181), new(-216, 25, 116), new(-115, 31, 162),
+            new(-33, 44, 270), new(-40, 58, 398), new(-156, 69, 486),
+            new(-313, 48, 540), new(-468, 56, 537)),
+        new("Gallery blocks and terraces", 0,
+            new(34, 27, 54), new(114, 27, 105), new(204, 44, 163),
+            new(311, 59, 240), new(425, 49, 270), new(479, 44, 176),
+            new(416, 29, 104), new(397, 25, 7), new(332, 32, -76),
+            new(253, 49, -104), new(143, 31, -78), new(120, 26, -6)),
+        // Civic blocks and river crossing.
+        new("Civic blocks and river crossing", 0,
+            new(-860, 36, 3), new(-850, 54, 112), new(-769, 37, 194),
+            new(-661, 27, 227), new(-598, 25, 132), new(-561, 28, 37),
+            new(-460, 44, -27), new(-380, 32, -111), new(-429, 30, -204),
+            new(-481, 23, -363), new(-568, 34, -385), new(-601, 32, -302),
+            new(-648, 31, -179), new(-774, 24, -92), new(-852, 29, -56)),
+        new("West pier and depot blocks", 18,
+            new(-925, 27, -167), new(-850, 27, -202), new(-805, 40, -269),
+            new(-866, 37, -339), new(-835, 29, -434), new(-713, 40, -477),
+            new(-613, 27, -409), new(-577, 25, -293), new(-585, 34, -207),
+            new(-678, 29, -177), new(-771, 25, -128), new(-830, 39, -63),
+            new(-934, 29, -78)),
+        new("Northwest civic roofs", 0,
+            new(-900, 44, 370), new(-819, 67, 435), new(-690, 64, 421),
+            new(-603, 43, 351), new(-510, 40, 308), new(-393, 32, 262),
+            new(-383, 24, 164), new(-423, 26, 71), new(-507, 26, 41),
+            new(-542, 28, 115), new(-574, 26, 223), new(-665, 33, 291),
+            new(-791, 41, 293)),
+        // Marina quay and grandstand.
+        new("Marina quay and grandstand", 12,
+            new(95, 25, -85), new(236, 37, -38), new(396, 29, -45),
+            new(496, 42, -98), new(548, 32, -194), new(585, 25, -322),
+            new(650, 33, -415), new(539, 49, -509), new(315, 44, -492),
+            new(152, 27, -409), new(89, 20, -324), new(79, 23, -173)),
+        new("River mouth and cargo anchorage", 0,
+            new(-364, 25, -98), new(-266, 24, -54), new(-169, 41, -80),
+            new(-115, 27, -185), new(-6, 24, -267), new(72, 33, -375),
+            new(44, 44, -477), new(-57, 33, -489), new(-157, 21, -404),
+            new(-254, 25, -364), new(-214, 22, -293), new(-206, 24, -211),
+            new(-237, 24, -131)),
+        new("Outer harbour and ship channel", 0,
+            new(313, 39, -553), new(407, 44, -548), new(567, 45, -529),
+            new(679, 34, -464), new(824, 31, -436), new(931, 36, -369),
+            new(925, 31, -241), new(845, 37, -166), new(744, 33, -166),
+            new(715, 27, -283), new(616, 24, -376), new(466, 32, -409),
+            new(334, 40, -456), new(249, 49, -530)),
+    };
 
     static Vector3[] FlightLine(Vector3[] knots,MarinaPatrolAirspace air){
         var raw=new List<Vector3>();int n=knots.Length;
@@ -189,6 +265,7 @@ public static class MarinaPatrolBake {
                 for(int k=0;k<indices.Count;k+=3)RoofTriangle(air,rows,verts[indices[k]],verts[indices[k+1]],verts[indices[k+2]]);
             }
         }
+        MarinaPatrolOcclusionBake.Store(course,air);
         EditorUtility.SetDirty(air);return air;
     }
 

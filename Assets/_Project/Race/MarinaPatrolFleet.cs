@@ -10,16 +10,21 @@ public sealed class MarinaPatrolFleet : MonoBehaviour {
     Circuit course;
     Camera observer;
     RaceSession session;
-    MarinaBroadcastDrone first,second;
+    readonly MarinaPatrolCoverage coverage=new();
+    readonly List<MarinaBroadcastDrone> lit=new(MarinaPatrolCoverage.Seats);
+    MarinaBroadcastDrone retiring;
     float nextAssignment;
     Vector3 lastEye;
-    bool economy;
     Mesh optics;
     Material signal,shaft;
-    MarinaPatrolRoute fallback;
+    internal float WaterLevel {get;private set;}
 
     internal bool Join(MarinaBroadcastDrone drone,Circuit circuit) {
-        if(!course)course=circuit;
+        if(!course){
+            course=circuit;
+            var water=course.transform.Find("Marina reservoir and river");
+            WaterLevel=water && water.TryGetComponent<MeshRenderer>(out var surface)?surface.bounds.center.y:course.transform.position.y;
+        }
         if(!shaft)shaft=Resources.Load<Material>("MarinaPatrolShaft");
         if(!signal){
             var shader=Resources.Load<Shader>("MarinaPatrolSignals");
@@ -33,52 +38,11 @@ public sealed class MarinaPatrolFleet : MonoBehaviour {
     }
 
     internal void Equip(MarinaBroadcastDrone drone)=>drone.InstallOptics(optics,signal,shaft);
-    internal void Leave(MarinaBroadcastDrone drone){aircraft.Remove(drone);nextAssignment=0;}
-
-    internal MarinaPatrolRoute LegacyRoute(){
-        if(fallback)return fallback;
-        // Old scene snapshots only have an anchor transform. Give them a closed
-        // flight path without a scene migration or a second set of render assets.
-        var line=course.mapCenterline;
-        int count=Mathf.Clamp(line.Length,3,384);
-        fallback=ScriptableObject.CreateInstance<MarinaPatrolRoute>();
-        fallback.hideFlags=HideFlags.DontSave;fallback.points=new Vector3[count];
-        for(int i=0;i<count;i++){
-            int j=i*line.Length/count;
-            fallback.points[i]=course.transform.InverseTransformPoint(line[j]+Vector3.up*24);
-        }
-        return fallback;
-    }
-
-    int Reservations(RaceCar car,MarinaBroadcastDrone owner){
-        int total=0;
-        for(int i=0;i<aircraft.Count;i++)
-            if(aircraft[i]!=owner && aircraft[i].TrackedCar==car)total++;
-        return total;
-    }
-
-    void Assign(MarinaBroadcastDrone drone){
-        RaceCar best=null;
-        float bestCost=float.PositiveInfinity;
-        void Consider(RaceCar car) {
-            if(!car || !car.gameObject.activeInHierarchy || !car.Chassis)return;
-            Vector3 roof=car.transform.position+car.transform.up*.7f;
-            var delta=roof-drone.transform.position;
-            bool held=car==drone.TrackedCar;
-            float radius=held?175:155;
-            if(delta.y>=-3 || delta.sqrMagnitude>radius*radius)return;
-            float cost=delta.magnitude+Reservations(car,drone)*33-(held?21:0)-(session.Car==car?8:0);
-            if(cost>=bestCost || !drone.HasSight(roof))return;
-            bestCost=cost;best=car;
-        }
-        if(session){
-            var grid=session.Grid;
-            if(grid?.entries!=null){
-                foreach(var entry in grid.entries)
-                    if(entry!=null && !entry.retired)Consider(entry.car);
-            }else Consider(session.Car);
-        }
-        drone.SetTarget(best);
+    internal void Leave(MarinaBroadcastDrone drone){
+        aircraft.Remove(drone);
+        lit.Remove(drone);coverage.Selected.Remove(drone);
+        if(drone==retiring)retiring=null;
+        nextAssignment=0;
     }
 
     void LateUpdate(){
@@ -88,38 +52,76 @@ public sealed class MarinaPatrolFleet : MonoBehaviour {
         var eye=observer?observer.transform.position:course.transform.position;
         float now=Time.time,dt=Time.deltaTime;
         for(int i=0;i<aircraft.Count;i++)aircraft[i].Fly(now,dt,eye);
-        if(now>=nextAssignment || (eye-lastEye).sqrMagnitude>25*25){
+        if(now>=nextAssignment || (eye-lastEye).sqrMagnitude>25*25 || !observer){
             nextAssignment=now+.14f;lastEye=eye;
-            economy=MarinaWeather.IsRaining && MarinaWeather.Selected==MarinaWeather.Mode.RainEconomy;
             if(!session)session=FindAnyObjectByType<RaceSession>();
-            var oldFirst=first;var oldSecond=second;
-            first=second=null;
-            var gaze=observer?observer.transform.forward:Vector3.forward;
-            float top=float.PositiveInfinity,runnerUp=float.PositiveInfinity;
-            foreach(var drone in aircraft){
-                var separation=drone.transform.position-eye;
-                if(!observer || separation.sqrMagnitude>325*325){
-                    drone.SetTarget(null);continue;
-                }
-                Assign(drone);
-                var poi=drone.TrackedCar?drone.TrackedCar.transform.position:drone.transform.position;
-                float near=Mathf.Min(separation.magnitude,(poi-eye).magnitude);
-                if(near>178 || (!drone.TrackedCar && separation.sqrMagnitude>170*170))continue;
-                // A drone can be behind the camera and still light the bonnet ahead.
-                if(Vector3.Dot(gaze,separation)<-22 && Vector3.Dot(gaze,poi-eye)<-10)continue;
-                float score=.71f*near+.29f*separation.magnitude-(drone.TrackedCar?28:0);
-                if(drone==oldFirst || drone==oldSecond)score-=12;
-                if(score<top){second=first;runnerUp=top;first=drone;top=score;}
-                else if(score<runnerUp){second=drone;runnerUp=score;}
-            }
+            bool economy=MarinaWeather.IsRaining && MarinaWeather.Selected==MarinaWeather.Mode.RainEconomy;
+            coverage.Plan(aircraft,session,observer,economy,now);
         }
-        foreach(var drone in aircraft)
-            drone.Illuminate(observer && (drone==first || (!economy && drone==second)),now,dt);
+        UpdateLamps(now,dt);
     }
 
-    void OnDisable(){foreach(var drone in aircraft)drone.Illuminate(false,0,0);}
+    void UpdateLamps(float now,float dt){
+        var wanted=coverage.Selected;
+        for(int seat=0;seat<wanted.Count;seat++){
+            var next=wanted[seat];
+            if(lit.Contains(next))continue;
+            // Hand over the same car whenever there is a departing light on it.
+            // Taking another driver's donor would temporarily light A twice and leave B dark.
+            bool canSwap=!retiring || retiring==next;
+            int donor=canSwap?FindDonor(coverage.TargetAt(seat),true):-1;
+            if(donor>=0){retiring=lit[donor];lit[donor]=next;continue;}
+            if(lit.Count<wanted.Count){
+                if(retiring==next)retiring=null;
+                lit.Add(next);
+                continue;
+            }
+            if(!canSwap)continue;
+            donor=FindDonor(coverage.TargetAt(seat),false);
+            if(donor>=0){retiring=lit[donor];lit[donor]=next;}
+        }
+        for(int i=lit.Count-1;i>=0;i--){
+            var drone=lit[i];int index=wanted.IndexOf(drone);
+            if(index>=0){
+                var target=coverage.TargetAt(index);
+                if(target && (!drone.BeamVisible || target!=drone.TrackedCar))coverage.BeginPass(target,now);
+                drone.SetTarget(target,now);
+            }
+            drone.Illuminate(index>=0 || AwaitingReplacement(drone.TrackedCar),now,dt);
+            if(!drone.BeamVisible){drone.SetTarget(null,now);lit.RemoveAt(i);}
+        }
+        if(retiring){
+            retiring.Illuminate(false,now,dt);
+            if(!retiring.BeamVisible){retiring.SetTarget(null,now);retiring=null;}
+        }
+    }
+
+    int FindDonor(RaceCar target,bool sameCar){
+        for(int i=0;i<lit.Count;i++){
+            var light=lit[i];
+            if(coverage.Selected.Contains(light))continue;
+            if(sameCar?light.TrackedCar==target:!AwaitingReplacement(light.TrackedCar))return i;
+        }
+        return -1;
+    }
+
+    bool AwaitingReplacement(RaceCar car){
+        if(!car || !car.gameObject.activeInHierarchy)return false;
+        var wanted=coverage.Selected;
+        for(int i=0;i<wanted.Count;i++)
+            if(coverage.TargetAt(i)==car && !lit.Contains(wanted[i]))return true;
+        return false;
+    }
+
+    void OnDisable(){
+        foreach(var drone in aircraft){
+            drone.SetTarget(null,Time.time);
+            drone.Extinguish();
+        }
+        retiring=null;lit.Clear();coverage.Reset();
+        nextAssignment=0;
+    }
     void OnDestroy(){
-        if(fallback)Destroy(fallback);
         if(signal)Destroy(signal);
         if(optics)Destroy(optics);
     }

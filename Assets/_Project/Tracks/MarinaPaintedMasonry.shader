@@ -42,5 +42,7 @@ Shader "Apex/Marina Painted Masonry" {
             }
             ENDHLSL
         }
+        UsePass "Apex/Marina District/CityDepth"
+        UsePass "Apex/Marina District/CityDepthNormals"
     }
 }

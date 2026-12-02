@@ -45,5 +45,7 @@ Shader "Apex/Marina Bridge Steel" {
             ENDHLSL
         }
         UsePass "Apex/Marina District/StreetShadow"
+        UsePass "Apex/Marina District/CityDepth"
+        UsePass "Apex/Marina District/CityDepthNormals"
     }
 }

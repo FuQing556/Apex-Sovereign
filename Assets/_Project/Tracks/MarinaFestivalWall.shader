@@ -39,5 +39,7 @@ Shader "Apex/Marina Festival Wall" {
             }
             ENDHLSL
         }
+        UsePass "Apex/Marina District/CityDepth"
+        UsePass "Apex/Marina District/CityDepthNormals"
     }
 }

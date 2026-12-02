@@ -11,7 +11,8 @@ Shader "Apex/Marina Water Drops" {
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "../MarinaRainLight.hlsl"
-            float _RainRipple, _RainSoftDepth, _RainRoadHeight;
+            // 0 = airborne mist, 1 = pavement ripple, 2 = connected tyre water sheet.
+            float _WaterShape, _RainSoftDepth, _RainRoadHeight;
             struct Attributes {float3 position:POSITION; float4 color:COLOR; float2 uv:TEXCOORD0;};
             struct Varyings {
                 float4 clip:SV_POSITION; half4 color:COLOR; float2 uv:TEXCOORD0;
@@ -22,7 +23,8 @@ Shader "Apex/Marina Water Drops" {
                 float3 p=TransformObjectToWorld(v.position);
                 o.clip=TransformWorldToHClip(p);
                 float3 light=RainRadiance(p);
-                o.color=half4(RainDisplay(light*lerp(float3(.80,.98,1.20),float3(1.18,1.18,1.18),_RainRipple)),v.color.a);
+                float ripple=1-saturate(abs(_WaterShape-1));
+                o.color=half4(RainDisplay(light*lerp(float3(.85,.99,1.12),float3(1.18,1.18,1.18),ripple)),v.color.a);
                 o.uv=2*v.uv-1;
                 o.impact=v.color.rg;
                 sincos(v.color.g*6.283185,o.axis.y,o.axis.x);
@@ -33,7 +35,7 @@ Shader "Apex/Marina Water Drops" {
             half4 Frag(Varyings i):SV_Target {
                 float alpha;
                 half glint=0;
-                if (_RainRipple>.5) {
+                if (_WaterShape>.5 && _WaterShape<1.5) {
                     float r=length(i.uv);
                     float ring=1-smoothstep(.055,.23,abs(r-.70));
                     float crescent=.07+.93*saturate(dot(i.uv,i.axis)*1.6+.35);
@@ -41,29 +43,32 @@ Shader "Apex/Marina Water Drops" {
                     crown+=.48*(1-smoothstep(.025,.16,length(i.uv-i.axis*.45)));
                     alpha=lerp(crown,ring*crescent+.35*crown,i.impact.x);
                 } else {
-                    // Use uneven cells along the ejected sheet. Their edges
-                    // catch light only in spots: continuous periodic stripes
-                    // look like wheel tracks from the chase camera.
                     float n=MarinaNoise(i.mistUV);
-                    float trail=.5-.5*i.uv.y;
-                    float bend=(.17*i.axis.x+.47*(n-.5))*trail;
-                    float x=i.uv.x+bend;
-                    float edge=1-smoothstep(.43,.98,abs(x));
-                    float lengthFade=smoothstep(0,.12,trail)*(1-smoothstep(.51,1,trail));
-                    float2 uv=float2(x*6,trail*5)+i.axis*23.7;
-                    float flow=MarinaNoise(uv+float2(n*1.8,x*.87));
-                    float drops=MarinaNoise(uv*2.9+float2(flow*2.6,5.9));
-                    float clearWater=smoothstep(.25,.71,flow)*(.15+.12*(1-trail));
-                    float tornLip=1-smoothstep(.018,.09+min(.13,fwidth(flow)),abs(flow-.54));
-                    float beads=smoothstep(.60,.83,drops);
-                    glint=tornLip*smoothstep(.42,.74,drops)+beads*.57;
-                    alpha=edge*lengthFade*(clearWater+glint*(.73+.21*i.impact.x));
-                    // The torn end of the lifted sheet atomizes. Fade this diffuse
-                    // part to zero at every mesh edge so a passing puddle never
-                    // leaves a rectangular veil behind the car.
-                    float tail=smoothstep(.28,.60,trail)*(1-smoothstep(.67,1,trail));
-                    float cloud=tail*saturate(1-x*x)*smoothstep(.15,.78,n*.65+flow*.35);
-                    alpha+=(1-alpha)*cloud*lerp(.12,.29,i.impact.x);
+                    if (_WaterShape>1.5) {
+                        float u=i.uv.x*.5+.5;
+                        float age=i.uv.y*.5+.5;
+                        // The noise and lighting vary along the entire wake, independent
+                        // of how many geometry rows were sampled between physics steps.
+                        float flow=MarinaNoise(i.mistUV*3.7+i.axis*5+float2(u*2,n));
+                        float droplets=MarinaNoise(i.mistUV*12+i.axis*17+float2(flow*2,u));
+                        float lace=smoothstep(.32,.72,droplets+.26*(flow-.5));
+                        float lip=.44+.39*(n-.5)+.24*(flow-.5);
+                        float feather=smoothstep(0,.20,u)*(1-smoothstep(.54+.18*n,.97,u));
+                        float film=(.065+.18*flow)*(.48+.52*droplets);
+                        // Only broken patches of the lip catch a lamp. A connected
+                        // highlight along both axles looks like two white headlights.
+                        glint=(1-smoothstep(.018,.17+fwidth(u),abs(u-lip)))
+                            *smoothstep(.44,.74,flow)*lace*.47*(1-age);
+                        alpha=feather*(film+glint)*lerp(1,lace,smoothstep(.025,.45,age)*.86);
+                    } else {
+                        // Airborne droplets merge into a soft volume. The envelope is
+                        // circular and reaches zero before every billboard edge.
+                        float r2=dot(i.uv,i.uv);
+                        float grain=MarinaNoise(i.uv*2.3+i.axis*11+n);
+                        float radius=.66+.24*grain;
+                        alpha=(1-smoothstep(.02,radius*radius,r2))*(.12+.25*grain);
+                        glint=.13*smoothstep(.56,.80,grain);
+                    }
                     if(_RainSoftDepth>.5){
                         clip(alpha*i.color.a-.002);
                         float depth=SampleSceneDepth(GetNormalizedScreenSpaceUV(i.clip));

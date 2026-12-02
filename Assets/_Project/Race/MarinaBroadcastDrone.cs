@@ -21,25 +21,32 @@ public sealed class MarinaBroadcastDrone : MonoBehaviour {
     MarinaPatrolRoute path;
     MeshRenderer body,shaftRenderer,signalRenderer;
     Transform shaft;
-    Vector3 heading,axis,receiverPoint,receiverNormal;
-    float distance,speed,nextPose,nextSurvey,bank,litSince;
+    Vector3 heading,axis,aimPoint;
+    float distance,speed,nextPose,bank,lampLevel,nextInspection;
     bool nearEye,joined;
 
     public RaceCar TrackedCar {get;private set;}
     public bool BeamVisible=>shaftRenderer && shaftRenderer.enabled;
     public float FlightSpeedKph=>speed*3.6f;
     public Vector3 BeamTarget {get;private set;}
+    internal Vector3 SearchPoint {get;private set;}
+    internal float TargetSince {get;private set;}
+    internal float LastClearSight {get;set;}
+    internal float LitSince {get;private set;}
 
     void Start(){
         course=GetComponentInParent<Circuit>();
-        if(!course || course.mapCenterline==null || course.mapCenterline.Length<3){enabled=false;return;}
+        if(!course){enabled=false;return;}
+        path=route;
+        if(!path || path.LengthMetres<=1){
+            Debug.LogWarning($"No patrol route assigned to {name}.",this);
+            enabled=false;return;
+        }
         fleet=course.GetComponent<MarinaPatrolFleet>();
         if(!fleet)fleet=course.gameObject.AddComponent<MarinaPatrolFleet>();
         joined=fleet.Join(this,course);
         if(!joined){Debug.LogError("Missing Marina patrol optics.",this);enabled=false;return;}
-        path=route && route.LengthMetres>1?route:fleet.LegacyRoute();
-        float progress=route==path?routeOffset01:path.NearestProgress(course.transform.InverseTransformPoint(transform.position));
-        distance=Mathf.Repeat(progress,1)*path.LengthMetres;
+        distance=Mathf.Repeat(routeOffset01,1)*path.LengthMetres;
         speed=Mathf.Max(1,cruiseKph/3.6f);
         body=GetComponent<MeshRenderer>();
         beamProperties=new MaterialPropertyBlock();fleet.Equip(this);
@@ -90,10 +97,7 @@ public sealed class MarinaBroadcastDrone : MonoBehaviour {
 
     internal void Fly(float now,float dt,Vector3 eye){
         if(!path)return;
-        float desired=Mathf.Max(1,cruiseKph/3.6f);
-        if(TrackedCar && TrackedCar.Chassis)
-            desired=Mathf.Max(desired,TrackedCar.VisualVelocity.magnitude+14);
-        speed=Mathf.MoveTowards(speed,desired,dt*26);
+        speed=Mathf.Max(1,cruiseKph/3.6f);
         distance=Mathf.Repeat(distance+speed*dt,path.LengthMetres);
 
         if(!nearEye && now<nextPose && (eye-transform.position).sqrMagnitude>385*385)return;
@@ -114,6 +118,37 @@ public sealed class MarinaBroadcastDrone : MonoBehaviour {
     }
 
     Vector3 Lens=>transform.TransformPoint(new Vector3(0,-.39f,.16f));
+
+    // The gimbal can reach a shallow angle while tracking a car. Use the same
+    // lower pitch limit for acquiring a target and for moving the physical beam.
+    static float TrackingSlope(float heightAboveCar)=>Mathf.Max(.055f,heightAboveCar/305);
+    internal bool CanTrack(Vector3 roof){
+        var delta=roof-Lens;
+        float drop=-delta.y;
+        return drop>3 && drop>=TrackingSlope(drop)*new Vector2(delta.x,delta.z).magnitude+.01f;
+    }
+
+    internal bool CanInspect(RaceCar car,Vector3 roof,bool held,float now){
+        // The turret can glance at a car crossing the current flight corridor.
+        // Once past it, continue over the district with the lens facing forward.
+        if(!held && (now<nextInspection || (TrackedCar && TrackedCar!=car)))return false;
+        var offset=roof-Lens;
+        if(offset.y < -155f || !CanTrack(roof))return false;
+        offset.y=0;
+        var forward=Vector3.ProjectOnPlane(heading,Vector3.up).normalized;
+        float along=Vector3.Dot(offset,forward);
+        float across=Vector3.Dot(offset,Vector3.Cross(Vector3.up,forward));
+        return along>=(held?-52f:-8f) && along<=(held?105f:88f) && Mathf.Abs(across)<=(held?68f:52f);
+    }
+
+    internal void UpdateSearch(float now){
+        var forward=Vector3.ProjectOnPlane(heading,Vector3.up).normalized;
+        var point=Lens+forward*(26+7*Mathf.Sin(now*.49f+phase));
+        var side=Vector3.Cross(Vector3.up,forward);
+        point+=side*(17*Mathf.Sin(now*.74f+routeOffset01*Mathf.PI*2));
+        point.y=course.transform.position.y;
+        SearchPoint=point;
+    }
 
     internal bool HasSight(Vector3 goal){
         var from=Lens;
@@ -136,63 +171,119 @@ public sealed class MarinaBroadcastDrone : MonoBehaviour {
         return found;
     }
 
-    internal void SetTarget(RaceCar next){
-        if(TrackedCar!=next){TrackedCar=next;nextSurvey=0;}
+    internal void SetTarget(RaceCar next,float now){
+        if(TrackedCar==next)return;
+        TrackedCar=next;
+        if(next)nextInspection=now+9f;
+        TargetSince=LastClearSight=now;
+    }
+
+    internal void Extinguish(){
+        lampLevel=0;
+        if(shaftRenderer)shaftRenderer.enabled=false;
+        if(signalRenderer){
+            beamProperties.SetFloat(LampGain,0);
+            signalRenderer.SetPropertyBlock(beamProperties);
+        }
     }
 
     internal void Illuminate(bool visible,float now,float dt){
         if(!shaft)return;
-        if(!visible){
-            if(shaftRenderer.enabled)shaftRenderer.enabled=false;
-            axis=Vector3.zero;return;
-        }
-        bool first=!shaftRenderer.enabled;
+        lampLevel=Mathf.MoveTowards(lampLevel,visible?1:0,dt/.58f);
+        if(lampLevel<=0){Extinguish();return;}
+        bool starting=!shaftRenderer.enabled;
         shaftRenderer.enabled=true;
-        if(first)litSince=now;
         var lens=Lens;
-        Vector3 target;
-        if(TrackedCar){
-            // Use the presented transform for both local physics and network cars.
-            target=TrackedCar.transform.position+TrackedCar.transform.up*.68f;
-        }else{
-            var forward=Vector3.ProjectOnPlane(heading,Vector3.up).normalized;
-            target=lens+forward*(15+7*Mathf.Sin(now*.49f+phase))+
-                Vector3.Cross(Vector3.up,forward)*10*Mathf.Sin(now*.74f+phase);
-            target.y=course.grid?course.grid.position.y-.35f:course.transform.position.y;
+        var target=TrackedCar?TrackedCar.transform.position+TrackedCar.transform.up*.68f:SearchPoint;
+        if(starting){
+            LitSince=now;
+            aimPoint=target;
+            axis=(aimPoint-lens).normalized;
         }
-        var delta=target-lens;float range=Mathf.Max(2,delta.magnitude);
-        var direction=delta/range;
-        axis=first?direction:Vector3.RotateTowards(axis,direction,dt*6.6f,0);
-        if(axis.y>=-.015f)axis=(axis+Vector3.down*.04f).normalized;
+        // Limit the footprint in metres as well as the gimbal in degrees. A small
+        // turn at grazing incidence would otherwise throw the pool across a block.
+        float sweepSpeed=TrackedCar?Mathf.Max(58,TrackedCar.VisualVelocity.magnitude+20):speed+22;
+        aimPoint=Vector3.MoveTowards(aimPoint,target,sweepSpeed*dt);
+        var delta=aimPoint-lens;
+        float ground=fleet.WaterLevel;
+        float minimumSlope=TrackedCar?TrackingSlope(lens.y-target.y):Mathf.Max(.11f,(lens.y-ground+3)/275f);
+        delta.y=Mathf.Min(delta.y,-minimumSlope*new Vector2(delta.x,delta.z).magnitude-.01f);
+        axis=Vector3.RotateTowards(axis,delta.normalized,Mathf.Deg2Rad*88*dt,0);
         // Keep the pool behind a vehicle on the visible road rather than stopping
         // the cone in the roof. A car's shell receives the light at its own depth.
-        float length=Mathf.Min(205,Mathf.Max(range+4,(lens.y-target.y+1.3f)/-axis.y));
-        var end=lens+axis*length;
-        if(first || now>=nextSurvey){
-            nextSurvey=now+.064f;
-            receiverPoint=end;receiverNormal=-axis;
-            if(StaticHit(lens,axis,length,out var h)){receiverPoint=h.point;receiverNormal=h.normal;}
-            if(path.airspace && path.airspace.TryObstruction(course.transform.InverseTransformPoint(lens),
-                course.transform.InverseTransformPoint(receiverPoint),out var block)){
-                receiverPoint=course.transform.TransformPoint(block);receiverNormal=-axis;
-            }
-        }
+        var road=GroundPoint(lens,axis,ground);
+        float reach=Vector3.Distance(lens,road);
+        float width=Mathf.Clamp(reach*.31f,5.6f,12f);
+        var receiverPoint=road;
+        var receiverNormal=Vector3.up;
+        Receiver(lens,road,width*.5f,ref receiverPoint,ref receiverNormal);
         BeamTarget=receiverPoint;
-        // Lens zoom caps the cone's footprint and its screen overdraw during long tracking passes.
-        float width=Mathf.Clamp(length*.305f,4.8f,9.2f);
+        reach=Vector3.Distance(lens,receiverPoint);
+        width=Mathf.Clamp(reach*.31f,5.6f,12f);
+        // The far edge of an oblique pool lies past its centre along the axis.
+        // A box ending at the central ray would cut the pool in half.
+        float incidence=Mathf.Max(.10f,-Vector3.Dot(receiverNormal,axis));
+        float padding=Mathf.Min(58f,.5f*width*Mathf.Sqrt(Mathf.Max(0,1-incidence*incidence))/incidence+.35f);
+        float length=reach+padding;
         shaft.SetPositionAndRotation(lens+axis*(length*.5f),Quaternion.FromToRotation(Vector3.up,axis));
         shaft.localScale=new Vector3(width,length,width);
         beamProperties.SetVector(StopPlane,new Vector4(receiverNormal.x,receiverNormal.y,receiverNormal.z,
             -Vector3.Dot(receiverNormal,receiverPoint)+.10f));
-        beamProperties.SetFloat(LampGain,Mathf.SmoothStep(0,1,(now-litSince)/.12f));
+        beamProperties.SetFloat(LampGain,Mathf.SmoothStep(0,1,lampLevel));
         shaftRenderer.SetPropertyBlock(beamProperties);
+        signalRenderer.SetPropertyBlock(beamProperties);
+    }
+
+    static Vector3 GroundPoint(Vector3 lens,Vector3 direction,float height)
+        =>lens+direction*(Mathf.Max(1,lens.y-height)/Mathf.Max(.015f,-direction.y));
+
+    struct Contact {public Vector3 point,normal;}
+
+    Contact Trace(Vector3 lens,Vector3 ground){
+        // Roads, bridges and both banks have colliders. The reservoir is a flat
+        // rendered mesh and supplies the terminal height where there is no hit.
+        var axis=(ground-lens).normalized;
+        float length=Vector3.Distance(lens,ground)+3/Mathf.Max(.08f,-axis.y);
+        var hit=new Contact{point=ground,normal=Vector3.up};
+        if(StaticHit(lens,axis,length,out var solid)){hit.point=solid.point;hit.normal=solid.normal;}
+        if(path.airspace && path.airspace.TryObstruction(course.transform.InverseTransformPoint(lens),
+            course.transform.InverseTransformPoint(hit.point),out var block,out var normal)){
+            hit.point=course.transform.TransformPoint(block);
+            hit.normal=course.transform.TransformDirection(normal).normalized;
+        }
+        if(Vector3.Dot(hit.normal,axis)>0)hit.normal=-hit.normal;
+        return hit;
+    }
+
+    void Receiver(Vector3 lens,Vector3 road,float radius,ref Vector3 point,ref Vector3 normal){
+        var hit=Trace(lens,road);
+        // A fence post may cover the centre ray while both sides still light the
+        // asphalt. Clip the whole cone only for a receiver spanning its footprint.
+        float streetY=course.transform.position.y;
+        if(hit.point.y>streetY+.75f){
+            var side=Vector3.Cross(Vector3.up,road-lens);
+            if(side.sqrMagnitude<.001f)side=transform.right;
+            side=side.normalized*(radius*.76f);
+            var left=Trace(lens,road-side);var right=Trace(lens,road+side);
+            if(left.point.y<streetY+.55f && right.point.y<streetY+.55f){
+                var surface=left.point.y>=right.point.y?left:right;
+                var ray=(road-lens).normalized;
+                float dot=Vector3.Dot(ray,surface.normal);
+                if(dot<-.015f){
+                    float t=Vector3.Dot(surface.point-lens,surface.normal)/dot;
+                    point=lens+ray*Mathf.Clamp(t,0,Vector3.Distance(lens,road));
+                    normal=surface.normal;return;
+                }
+            }
+        }
+        point=hit.point;normal=hit.normal;
     }
 
     void OnEnable(){if(fleet && path && !joined){joined=fleet.Join(this,course);nextPose=0;nearEye=true;}}
     void OnDisable(){
         if(joined && fleet)fleet.Leave(this);
-        joined=false;TrackedCar=null;
-        if(shaftRenderer)shaftRenderer.enabled=false;
+        joined=false;TrackedCar=null;nextInspection=0;
+        Extinguish();
         if(signalRenderer)signalRenderer.enabled=false;
         if(body)body.enabled=false;
     }
