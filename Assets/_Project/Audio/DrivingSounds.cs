@@ -28,10 +28,14 @@ namespace Apex {
         [Range(0,1)] public float asphaltGain=.19f, kerbGain=.50f, grassGain=.46f, scrubGain=.51f;
         [Header("动作与发车信号")]
         public AudioClip shift, impact, boost, ready, go, finish;
+        public AudioClip landing, vergeStrike, barrierScrape, lapChime;
         [Range(0,1)] public float shiftGain=.34f, impactGain=.78f, boostGain=.55f, signalGain=.42f;
         [Tooltip("碰撞冲量除以车重，从可闻到最大音量的速度变化（米/秒）。")]
         public Vector2 impactDeltaSpeed=new Vector2(.65f,7);
         [Min(0)] public float impactCooldown=.16f;
+        [Header("山脊环境")]
+        public AudioClip ridgeAir;
+        public AudioClip[] ridgeBirds;
         [Header("混音")]
         [Min(.001f)] public float responseSeconds=.065f;
         [Min(.1f)] public float fullVolumeDistance=9;

@@ -111,6 +111,14 @@ MonoBehaviour:
   ready: {fileID: 8300000, guid: a2a827ba21fe07e41a353a4e37a1e271, type: 3}
   go: {fileID: 8300000, guid: b898844baad13284fa3122ce3264ca20, type: 3}
   finish: {fileID: 8300000, guid: 839cab9ed979ca542b94feb10e137c3c, type: 3}
+  landing: {fileID: 8300000, guid: 1bc794e42f5452959d983e7ccc4ae9fc, type: 3}
+  vergeStrike: {fileID: 8300000, guid: 07a17035f9a052db9f89e80048641a45, type: 3}
+  barrierScrape: {fileID: 8300000, guid: 86b9ba80f06845f1b9bff767d5f5a358, type: 3}
+  lapChime: {fileID: 8300000, guid: 8e2c99e0463c5decbc122de69b5686df, type: 3}
+  ridgeAir: {fileID: 8300000, guid: b48801dd30a45ecb90493180a403b167, type: 3}
+  ridgeBirds:
+  - {fileID: 8300000, guid: 3e2b3f93556c5f06afef2a1138b71ac9, type: 3}
+  - {fileID: 8300000, guid: e275769f45ff514bb08ea4de56d9b869, type: 3}
   shiftGain: 0.34
   impactGain: 0.78
   boostGain: 0.55

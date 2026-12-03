@@ -169,10 +169,11 @@ namespace Apex.Editor {
                 barrier.sharedMaterial=spec.barrierContact;
             }
             var baseRings=bed.Select(r=>new[]{r[2],r[1],r[0],r[5],r[4],r[3]}).ToArray();
-            var meadow=AssetDatabase.LoadAssetAtPath<Material>(Root+"Tracks/RidgeArt/Materials/Meadow.mat");
+            var meadow=id=="Ridge"?RidgeRoadWear.VergeMaterial():AssetDatabase.LoadAssetAtPath<Material>(Root+"Tracks/RidgeArt/Materials/Meadow.mat");
             var bedCollider=Surface(course.transform,id,"Roadbed",baseRings,new[]{0,1,1,1,0},new[]{meadow,spec.earth},true);
             var bedMesh=bedCollider.GetComponent<MeshFilter>().sharedMesh;
             bedMesh.uv=bedMesh.vertices.Select(p=>new Vector2(p.x,p.z)*.30f).ToArray();
+            if(id=="Ridge")RidgeRoadWear.BakeShoulder(bedMesh);
             Object.DestroyImmediate(bedCollider);
             if(!road){
                 road=new GameObject("Road and kerbs",typeof(MeshFilter),typeof(MeshRenderer),typeof(MeshCollider)).transform;
@@ -181,8 +182,17 @@ namespace Apex.Editor {
                 foreach(var t in course.transform.Cast<Transform>().Where(t=>t.name.StartsWith("Asphalt ") || t.name=="Edge").ToArray())Object.DestroyImmediate(t.gameObject);
             }
             UpdateRoad(road,id,roadVerts,bed,spec);
-            var field=course.gameObject.scene.GetRootGameObjects().Single(obj=>obj.name=="Runoff");
-            MarkCover(field,RoadCover.Grass,spec);
+            if(id=="Ridge"){
+                RidgeCliffRail.Bake(course,spec);
+                RidgeRoadWear.InstallKerbs(course);
+            }
+            var field=course.gameObject.scene.GetRootGameObjects().SingleOrDefault(obj=>obj.name=="Runoff");
+            if(field){
+                // The ridge's contact ribbon already covers both shoulders down to the embankment toes.
+                // Removing legacy flat ground lets a car that clears the barrier fall to its reset height.
+                if(id=="Ridge")Object.DestroyImmediate(field);
+                else MarkCover(field,RoadCover.Grass,spec);
+            }
             for(int g=0;g<course.gates.Length;g++){
                 int i=g*n/course.gates.Length;
                 var gate=course.gates[g];float dy=centre[i].y-gate.position.y;
@@ -254,7 +264,7 @@ namespace Apex.Editor {
             EditorUtility.SetDirty(course);
         }
 
-        [MenuItem("Apex/Update roadbeds and barriers")]
+        [MenuItem("Apex/Update Ridge roadbeds and barriers")]
         public static void Apply(){
             if(EditorApplication.isPlaying)throw new System.InvalidOperationException("Exit Play Mode before baking tracks.");
             const string id="Ridge",path=Root+"Scenes/Ridge.unity";
@@ -267,8 +277,10 @@ namespace Apex.Editor {
                 var v=course.transform.Find("Road and kerbs").GetComponent<MeshFilter>().sharedMesh.vertices;
                 var left=Enumerable.Range(0,v.Length/4).Select(i=>v[i*4]).ToArray();
                 var right=Enumerable.Range(0,v.Length/4).Select(i=>v[i*4+3]).ToArray();
-                var field=scene.GetRootGameObjects().Single(o=>o.name=="Runoff");
-                Build(course,id,left,right,field.GetComponent<Collider>().bounds.max.y);
+                var layout=AssetDatabase.LoadAssetAtPath<RoadLayout>(Root+"Tracks/"+id+".asset");
+                int stride=layout.samplesPerSpan;
+                float floor=Enumerable.Range(0,left.Length).Min(i=>layout.Sample(i/stride,(float)(i%stride)/stride).y)-.9f;
+                Build(course,id,left,right,floor);
                 EditorSceneManager.MarkSceneDirty(scene);
                 if(!EditorSceneManager.SaveScene(scene))throw new System.IO.IOException(path);
             }finally{if(!alreadyOpen)EditorSceneManager.CloseScene(scene,true);}

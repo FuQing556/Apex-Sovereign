@@ -1,13 +1,89 @@
 """Roadside landmarks for the baked Ridge FBX. Ground coordinates are Blender Z-up metres."""
 from math import cos, pi, sin
+from random import Random
 from mathutils import Vector
+import numpy as np
+from pavilion_rocks import schist_bed, talus_chip
 
 
 UP = Vector((0, 0, 1))
 BOX = [(0,2,3,1),(4,5,7,6),(0,1,5,4),(2,6,7,3),(0,4,6,2),(1,3,7,5)]
 
 
-def build_pass_landmarks(path, ground, river, add, pole):
+def bake_north_cut_surface(mesh,items,vertices,materials,xs,ys,heights,gx,gy):
+    """Blend the exposures into the *actual* adjacent surface in all lighting modes."""
+    pos=np.asarray(vertices)
+    x,y,z=pos.T
+    i=np.clip(np.searchsorted(xs,x)-1,0,len(xs)-2)
+    j=np.clip(np.searchsorted(ys,y)-1,0,len(ys)-2)
+    u=(x-xs[i])/(xs[i+1]-xs[i])
+    v=(y-ys[j])/(ys[j+1]-ys[j])
+    # Both relief triangles share the SW/NE diagonal. The terrain renderer
+    # interpolates its smooth vertex normals across these same triangles.
+    def sample(field):
+        return ((1-np.maximum(u,v))*field[i,j]+np.maximum(u-v,0)*field[i+1,j]
+                +np.maximum(v-u,0)*field[i,j+1]+np.minimum(u,v)*field[i+1,j+1])
+    lengths=np.sqrt(1+gx*gx+gy*gy)
+    normal=np.column_stack((sample(-gx/lengths),sample(-gy/lengths),sample(1/lengths)))
+    normal/=np.linalg.norm(normal,axis=1)[:,None]
+    loop=np.empty(len(mesh.loops),np.int32)
+    mesh.loops.foreach_get("vertex_index",loop)
+    # The same georeferenced map, rock projections and canopy transitions as
+    # the neighbouring terrain. Each rock foot also uses the ground's normal.
+    mesh.materials.clear()
+    mesh.materials.append(materials["Embedded schist"])
+    for polygon in mesh.polygons:
+        polygon.material_index=0
+        polygon.use_smooth=True
+    mesh.normals_split_custom_set_from_vertices(normal.tolist())
+    mesh.uv_layers[0].data.foreach_set("uv",np.asarray(pos[loop,:2]*.19,np.float32).ravel())
+    style=np.concatenate([np.full(len(points),-2. if mat=="Pavilion fractured face" else -1.)
+                          for mat,(points,_) in items])
+    contact=np.column_stack((z-sample(heights),style))
+    assert len(mesh.uv_layers)==2, "North pass expects a baked sky/horizon layer in UV2"
+    mesh.uv_layers.new(name="Height above ground and cleavage").data.foreach_set(
+        "uv",np.asarray(contact[loop],np.float32).ravel())
+
+
+def build_north_cut(habitat):
+    """Beds in three groups along the northern outside bank, in survey metres."""
+    node="North pass - schist cutting"
+    # Trace the joints, not the track. Each entry is easting, northing,
+    # bed width and exposed rise over the surveyed surface. The headland
+    # starts just below the crest; the next two outcrops step down into the gully.
+    beds=(
+        ((135.7,225.5,1,-.45),(140.9,225.1,2.1,.31),(146.4,224.1,4.2,1.15),
+         (149.2,223.8,4.7,1.38),(151.5,222.2,3.4,.74),(153.1,221.4,2.7,.11),
+         (156.8,218.5,3.2,.66),(161.6,215.8,2.6,.42),(166.4,214.4,1,-.48)),
+        ((146,231,.8,-.45),(149.6,230,1.6,.47),(152.7,229.7,2.4,.72),
+         (155.8,227.8,2.6,.79),(159.4,225.9,1.3,.32),(162.3,224.5,.7,-.35)),
+        ((177.2,215.5,1,-.45),(180,210.7,2.6,.51),(181.9,207.1,3.4,.72),
+         (184.1,205.3,2.9,.41),(184.5,200.9,1,-.19),(187.6,197.3,.7,-.5)),
+        ((202.4,186.2,.9,-.45),(205.6,183.5,2.4,.5),(205.9,180.1,3.8,1.03),
+         (208.3,174.5,3.4,.66),(209.9,169.5,1,-.48)),
+        ((213.3,184.6,.9,-.43),(215.5,182.3,1.7,.32),(216.2,178.8,2.3,.62),
+         (215.7,176.4,1.5,.39),(216.4,173.8,.75,-.46)),
+    )
+    for index,trace in enumerate(beds):
+        schist_bed(habitat,trace,31+index,node)
+
+    # Talus collects where the slope relaxes well below the exposed beds.
+    # The large fragments stop at the head of each fan. Smaller flakes
+    # spread across the toe. Steep ground rejects loose stone.
+    rng=Random(5187)
+    for x,y,azimuth,length,spread,count in (
+            (163.5,285.6,1.01,18,6.9,30),(244,191.5,.49,11,4.8,18)):
+        for k in range(count):
+            down=rng.uniform(.04,1.)
+            lateral=rng.gauss(0,.48)*spread*(.26+.74*down)
+            qx=x+cos(azimuth)*length*down-sin(azimuth)*lateral
+            qy=y+sin(azimuth)*length*down+cos(azimuth)*lateral
+            scale=rng.uniform(.24,1.20)*(1.24-.59*down)
+            talus_chip(habitat,node,qx,qy,scale,scale*rng.uniform(.36,.69),
+                       scale*rng.uniform(.22,.53),azimuth+rng.uniform(-1.1,1.0),9100+k)
+
+
+def build_pass_landmarks(path, ground, river, water_level, add, pole):
     def section(station):
         p = path[station]
         tangent = path[(station+1) % len(path)] - path[station-1]
@@ -26,77 +102,6 @@ def build_pass_landmarks(path, ground, river, add, pole):
     def slab(name, material, at, x0, x1, y0, y1, z0, z1):
         add(name, material, [at(x,y,z) for z in (z0,z1) for y in (y0,y1) for x in (x0,x1)], BOX)
 
-    # The high northern hairpin cuts across a folded outcrop. Build the toe,
-    # ledges, slanted joints and a broad backslope as a single closed landform.
-    # The existing alpine material projects its schist on the steep faces and
-    # lays meadow on the shelves without requiring new textures or materials.
-    name = "North pass - schist cutting"
-    rings = []
-    stations = list(range(72,111,2))
-    for k,station in enumerate(stations):
-        centre,right,_ = section(station)
-        outside = -right
-        t = k/(len(stations)-1)
-        weight = sin(pi*t)**.72
-        depth = 3.3*sin(k*.65) + 1.4*cos(k*1.38)
-        foot = 17.1 + .28*depth
-        crest = (6.9 + 2.0*sin(k*.73) + .95*sin(k*1.91))*weight
-        end_y = ground(*(centre+outside*foot)[:2])-.55
-        front_y = end_y + (centre.z-1.0-end_y)*min(1, weight*2.3)
-        shelf = .5+.5*cos(k*.90+.4*sin(k*.9))
-        upper = .5+.5*sin(k*1.29)
-        levels = [(foot, end_y-.6), (foot+.15,front_y), (foot+1.1,front_y+crest*.24),
-                  (foot+.74,front_y+crest*(.33+.12*upper)),(foot+.77+1.05*shelf,front_y+crest*(.48+.04*upper)),
-                  (foot+1.94,front_y+crest*.67),(foot+1.72,front_y+crest*.77),
-                  (foot+1.82+1.04*upper,front_y+crest*.88),(foot+4.0,front_y+crest+1.1*weight),
-                  (foot+7.0+1.03*depth,front_y+crest*.92),
-                  (foot+12+depth,front_y*.63+crest*.34)]
-        back = centre+outside*(foot+19.2+depth)
-        levels.append((foot+19.2+depth, ground(back.x,back.y)-1))
-        ring=[]
-        for j,(offset,h) in enumerate(levels):
-            p=centre+outside*offset
-            # Displaced bedding planes remain continuous, unlike stacked props.
-            p.z=h + (.33*sin(k*.71+j*.52)*weight if 2<j<10 else 0)
-            ring.append(p)
-        rings.append(ring)
-    rock_verts=[p for ring in rings for p in ring]
-    band=len(rings[0]); faces=[]
-    for i in range(len(rings)-1):
-        for j in range(band-1):
-            a=i*band+j; b=a+band
-            faces.extend([(a,a+1,b),(a+1,b+1,b)] if (i+j)%2 else [(a,a+1,b+1),(a,b+1,b)])
-    add(name,"Meadow",rock_verts,[tuple(reversed(face)) for face in faces])
-
-    # Individual fractured blocks interrupt the long bedding planes. Set the
-    # back edge inside the rock and let the two tapered ends die into the face.
-    for i in (3,5,8,9,12,14,16):
-        _,inward,along=section(stations[i])
-        layer=4 if i%3 else 6
-        p=rings[i][layer]
-        length=1.6+.68*(1+sin(i*1.8)); height=.80+.58*(1+cos(i*1.13))
-        ends=[p-along*length+UP*.32,p+along*(length*.78)-UP*.28]
-        front=[ends[0]+inward*.64+UP*.12,ends[1]+inward*.83-UP*.04]
-        cap=[ends[0]-inward*.58+UP*height,ends[1]-inward*.84+UP*(height*.74)]
-        pts=front+[front[0]+UP*(height*.83)+along*.34,front[1]+UP*(height*.48)-along*.21]+cap
-        faces=[(0,1,3,2),(2,3,5,4),(0,2,4),(1,5,3)]
-        oriented=[]
-        for face in faces:
-            normal=(pts[face[1]]-pts[face[0]]).cross(pts[face[2]]-pts[face[0]])
-            # Point the top up and the large exterior shoulder towards traffic.
-            target=inward if face==faces[0] else UP if face==faces[1] else -along if face==faces[2] else along
-            if normal.dot(target)<0:face=tuple(reversed(face))
-            oriented.append(face)
-        add(name,"Meadow",pts,oriented)
-
-    # Sparse bolts mark the stabilised section at the exit. Rods terminate in
-    # the face itself, so they follow its height through the uphill turn.
-    for i in (7,10,13,16):
-        _,inward,_=section(stations[i])
-        for layer in (3,6):
-            p=rings[i][layer]
-            pole(name,"Galvanized",p-inward*.09,p+inward*.11,.115,6)
-
     # The gauging station stands on the established creek's west bank, with a
     # maintenance walk and a marked gauge that extends down to the real water.
     name="East creek - hydrology station"
@@ -105,13 +110,16 @@ def build_pass_landmarks(path, ground, river, add, pole):
     hut_x=307.75
     def creek(x,y,h):
         return Vector((hut_x+x,z_stream+y,h))
-    deck=4.45
+    # Mount the station on the shoulder beside the cut. The landing still
+    # reaches the actual water level after the outer valley has dropped.
+    deck=max(ground(hut_x+x,z_stream+y) for x in (-3.4,3.72) for y in (-3.1,3.1))+.78
+    water=water_level(z_stream)
     slab(name,"Bark",creek,-3.78,4.1,-3.55,3.55,deck-.30,deck)
     for x in (-3.40,3.72):
         for y in (-3.1,3.1):
             p=creek(x,y,0);p.z=ground(p.x,p.y)-.45
             pole(name,"Pit charcoal",p,creek(x,y,deck),.19,8)
-        beam(name,"Galvanized",creek(x,-3.1,1.3),creek(x,3.1,deck-.30),.09,.12)
+        beam(name,"Galvanized",creek(x,-3.1,ground(hut_x+x,z_stream-3.1)+.18),creek(x,3.1,deck-.30),.09,.12)
     slab(name,"Pit ivory",creek,-1.86,2.96,-2.10,2.42,deck,deck+3.13)
     slab(name,"Safety orange",creek,-1.91,3.01,-2.15,2.47,deck+2.78,deck+2.98)
     # A calibrated enamel gauge on the approach gable makes this station
@@ -168,9 +176,13 @@ def build_pass_landmarks(path, ground, river, add, pole):
                 at=creek(x,y,0)
                 pole(name,"Bark",creek(x,y,ground(at.x,at.y)-.9),creek(x,y,deck),.15,8)
         pole(name,"Galvanized",creek(3.88,y,deck+1.04),creek(walk_end,y,deck+1.04),.055)
-    slab(name,"Pit ivory",creek,walk_end-.13,walk_end+.08,-.47,.47,.80,4.90)
+    # The gauge starts at the brook. Twin steel rails link it to the high landing.
+    for y in (-.57,.57):
+        pole(name,"Galvanized",creek(walk_end,y,water-.35),creek(walk_end,y,deck+1.04),.08,8)
+    slab(name,"Pit ivory",creek,walk_end-.13,walk_end+.08,-.47,.47,water-.45,water+3.62)
     for i in range(1,8):
-        slab(name,"Safety orange",creek,walk_end-.145,walk_end-.132,-.45,.45 if i%2==0 else .03,1+i*.46,1.13+i*.46)
+        h=water-.27+i*.46
+        slab(name,"Safety orange",creek,walk_end-.145,walk_end-.132,-.45,.45 if i%2==0 else .03,h,h+.13)
 
     # A small timber pedestrian truss crosses the south saddle. Its stringers,
     # intermediate stair landings and piers are all supported to local ground.

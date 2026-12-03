@@ -23,8 +23,16 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _NightPanorama:
+        m_Texture: {fileID: 2800000, guid: 42d91fb937934bb29fa83967ce172cd1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SunrisePanorama:
+        m_Texture: {fileID: 2800000, guid: ff768bf60aa74c1abc2f6a23aaa70654, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _Panorama:
-        m_Texture: {fileID: 2800000, guid: 286a84240c0c4bfba6aa5b2f94213542, type: 3}
+        m_Texture: {fileID: 2800000, guid: 5986e6c076e44603a21f2513eb644621, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []

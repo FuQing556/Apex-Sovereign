@@ -7,6 +7,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Alpine wildflowers
+    second: {fileID: 2100000, guid: dad91ea063798104591998007f8f34af, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Amber opal
+    second: {fileID: 2100000, guid: 079bfd36c2754c5d94983d8a30ea6d68, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Asphalt apron
     second: {fileID: 2100000, guid: 979c52518fb9b5c4797a28ad2efb9694, type: 2}
   - first:
@@ -27,8 +37,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Cascade water
+    second: {fileID: 2100000, guid: 496c7b50a917f2542957973ce4e32c81, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Cedar boughs
     second: {fileID: 2100000, guid: 9b7283f22b6c65247afa39c7af5d2641, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Cherry blossom clusters
+    second: {fileID: 2100000, guid: cc5250b0cf2bc824a9b98728a3273140, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -39,6 +59,16 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Distant ridge
     second: {fileID: 2100000, guid: 5caadfa05a59ed54d8c62867ab816d3f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Embedded schist
+    second: {fileID: 2100000, guid: 56ab8047551e30647ad21bf9c1d46cd1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Fall spray
+    second: {fileID: 2100000, guid: 42406185eaae516488ab916fb32a09b2, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -67,6 +97,41 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Pavilion folded schist
+    second: {fileID: 2100000, guid: 4f39fda2ef4158b47ae3f7c68cc41026, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Pavilion fractured face
+    second: {fileID: 2100000, guid: 96591e5b164743b4b9c998d0321109aa, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Pavilion gorge limestone
+    second: {fileID: 2100000, guid: 33b55cf4671c33b45bd336b82e853b4e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Pavilion gravel loam
+    second: {fileID: 2100000, guid: c7dd241fac2df48479156b5772cc25c9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Pavilion humus
+    second: {fileID: 2100000, guid: fb261f62657c68648bba8cc5c04f3040, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Pavilion milky quartz
+    second: {fileID: 2100000, guid: d5b24370bec66604d941d7c612f9a6a3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Pavilion weathered mica
+    second: {fileID: 2100000, guid: d7d002a62196f434398e9897a36702a7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Pit charcoal
     second: {fileID: 2100000, guid: d642b5b3dbac90749975657ce35f7c34, type: 2}
   - first:
@@ -79,6 +144,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Ripple
     second: {fileID: 2100000, guid: d1a8de968a01dbc46b4c909a2f10834b, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Saddle plant tissue
+    second: {fileID: 2100000, guid: 06b23b5d44c806a48882debb5c61649c, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -104,6 +174,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Timing glass
     second: {fileID: 2100000, guid: 23d5326d74a4b01469a211f5c0d32b3c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Wild cherry sprays
+    second: {fileID: 2100000, guid: 0ecb1b3b67c2931478bcfabc7d91b417, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

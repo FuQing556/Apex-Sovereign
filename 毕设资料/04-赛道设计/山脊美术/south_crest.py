@@ -1,24 +1,8 @@
-"""South saddle roadside hardware, sightline and landform, in Blender Z-up metres."""
-from math import cos, exp, sin
+"""South saddle roadside hardware and sightline, in Blender Z-up metres."""
 from pathlib import Path
 import re
 import numpy as np
 from mathutils import Vector
-
-
-def valley_floor(x, y, height, road_distance, smooth):
-    # An oblique drainage cut into the southern watershed, seen through the
-    # outside of bend 12. Fade into the existing terrain on all four sides.
-    reach = -.48*(x-112) - .877*(y+218)
-    width = .877*(x-112) - .48*(y+218)
-    if not 65 < reach < 450 or abs(width) > 150:
-        return height
-    weight = (smooth(65,150,reach) * (1-smooth(345,450,reach)) *
-              smooth(65,140,road_distance) * (1-smooth(104,150,abs(width))))
-    cross = width - 10*sin(reach*.021) - 5*sin(reach*.053)
-    ravine = -.55*max(0,height-3)*exp(-(cross/39)**2)
-    shoulder = (10 + 5*cos(reach*.052))*exp(-((cross-61)/24)**2)
-    return height + weight*(ravine+shoulder)
 
 
 def mesh_points(file):

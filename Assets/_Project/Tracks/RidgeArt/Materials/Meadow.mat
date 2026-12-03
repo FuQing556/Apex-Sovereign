@@ -19,7 +19,7 @@ Material:
   m_CustomRenderQueue: -1
   stringTagMap: {}
   disabledShaderPasses: []
-  m_LockedProperties:
+  m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
@@ -27,14 +27,34 @@ Material:
         m_Texture: {fileID: 2800000, guid: b6e48535108a7a64ca3098365acd3026, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _Canopy:
+        m_Texture: {fileID: 2800000, guid: 2a2c69e52192440c9997a46415991167, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CatchmentMap:
+        m_Texture: {fileID: 2800000, guid: b6907f15cc24455486a98e8da87896d1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CutFace:
+        m_Texture: {fileID: 2800000, guid: 140dd4727241f5543883a55bf07396bc, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FlowerMeadow:
+        m_Texture: {fileID: 2800000, guid: b9a60e7ee3b34cf095af48135c4a1af4, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MassifMap:
+        m_Texture: {fileID: 2800000, guid: 36bf8c70d51a4418a23b4714899a72d2, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _RockMap:
-        m_Texture: {fileID: 2800000, guid: fd31ad2736654d04a99fc6a04a9c0e28, type: 3}
+        m_Texture: {fileID: 2800000, guid: c49feaa9967e4217a05c1fc7351dd353, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _MeadowMetres: 4.8
-    - _RockMetres: 10
+    - _RockMetres: 15
     m_Colors: []
   m_BuildTextureStacks: []
   m_AllowLocking: 1

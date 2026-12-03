@@ -28,7 +28,7 @@ public sealed class RaceHeadlights : MonoBehaviour {
         rainMist.motionVectorGenerationMode=MotionVectorGenerationMode.ForceNoMotion;
     }
 
-    public void Aim(RaceCar car) {
+    public void Aim(RaceCar car,float strength=1) {
         if(!beam) {
             var lens=new GameObject("Viewed car low beams");
             lens.transform.SetParent(transform,false);
@@ -38,13 +38,14 @@ public sealed class RaceHeadlights : MonoBehaviour {
             beam.color=new Color(1f,.965f,.90f); beam.intensity=72;
             beam.shadows=LightShadows.None;
         }
+        beam.intensity=72*strength;
         if(!rainMist && MarinaWeather.IsRaining)CreateRainMist();
         if(rainMist && rainMist.enabled!=MarinaWeather.IsRaining)rainMist.enabled=MarinaWeather.IsRaining;
         var t=car.transform;
         // The origin on the road mesh is at wheel level, the lamp centre is behind the nose.
         var position=t.TransformPoint(new Vector3(0,car.spec.frontWheelDrive?.66f:.57f,car.spec.frontWheelDrive?2.18f:1.99f));
         beam.transform.SetPositionAndRotation(position,t.rotation*Quaternion.Euler(5,0,0));
-        Shader.SetGlobalVector(Position,new Vector4(position.x,position.y,position.z,1));
+        Shader.SetGlobalVector(Position,new Vector4(position.x,position.y,position.z,strength));
         Shader.SetGlobalVector(Forward,t.forward);Shader.SetGlobalVector(Right,t.right);
     }
     void OnDisable(){

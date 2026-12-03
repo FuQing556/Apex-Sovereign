@@ -22,6 +22,7 @@ public class RaceCar : MonoBehaviour {
     readonly WheelPresentation[] renderedWheels=new WheelPresentation[4];
     readonly Quaternion[] renderedRotations=new Quaternion[4];
     public bool Replica {get;private set;}
+    public bool HasNetworkPose=>replicaFrame!=null;
     public Vector3 VisualVelocity=>Replica?(replicaFrame?.velocity??Vector3.zero):Chassis.linearVelocity;
     public WheelPresentation[] WheelSamples=>renderedWheels;
     public Quaternion[] WheelRotations=>renderedRotations;
@@ -131,6 +132,7 @@ public class RaceCar : MonoBehaviour {
         for(int i=0;i<4;i++){
             var spin=Quaternion.Slerp(previous.tyres[i],f.tyres[i],blend);
             if(f.wheels?.Length!=4 || previous.wheels?.Length!=4){
+                renderedWheels[i]=default;
                 tires[i].rotation=rot*spin;continue;
             }
             var a=previous.wheels[i];var b=f.wheels[i];var sample=blend<.5f?a:b;

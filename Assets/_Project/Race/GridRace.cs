@@ -76,8 +76,8 @@ public sealed class GridRace {
             entry.livery.Apply(car.gameObject,skins[i]==0);
             if(seat!=null)car.UseRestrictedGears=!seat.full;
             if(marks)marks.Track(car);
-            if(seat!=null && i!=localSeat && (replicas || seat.role==0)){car.MakeReplica();continue;}
             VehicleAudio.Attach(car,sounds);
+            if(seat!=null && i!=localSeat && (replicas || seat.role==0)){car.MakeReplica();continue;}
             if(entry.role!=GridRole.Player){
                 car.UseRestrictedGears=entry.role!=GridRole.Hunter;
                 car.Driver=new GridDriver(this,entry);

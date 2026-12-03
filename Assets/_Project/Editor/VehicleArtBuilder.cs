@@ -80,28 +80,68 @@ namespace Apex.Editor {
             var palette=JsonUtility.FromJson<Palette>(File.ReadAllText(manifest));
             foreach(var s in palette.surfaces){
                 var mat=MaterialAsset(dir+"/"+s.name+".mat","Universal Render Pipeline/Lit");
-                if(model==MapModel && s.name=="Meadow"){
+                if(model==MapModel && (s.name=="Meadow" || s.name=="Embedded schist")){
                     mat.shader=Load<Shader>(MapDir+"Alpine ground.shader");
+                    if(s.name=="Embedded schist")mat.EnableKeyword("_RIDGE_OUTCROP");
+                    else mat.DisableKeyword("_RIDGE_OUTCROP");
                     mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Meadow grain.png"));
-                    mat.SetTexture("_RockMap",Load<Texture2D>(MapDir+"Exposed schist.png"));
-                    mat.SetFloat("_MeadowMetres",4.8f);mat.SetFloat("_RockMetres",10f);
+                    mat.SetTexture("_RockMap",Load<Texture2D>(MapDir+"Fractured gneiss.png"));
+                    mat.SetTexture("_CutFace",Load<Texture2D>(MapDir+"Inclined schist face.png"));
+                    mat.SetTexture("_CatchmentMap",Load<Texture2D>(MapDir+"Mountain catchments.jpg"));
+                    mat.SetTexture("_MassifMap",Load<Texture2D>(MapDir+"Massif granite.jpg"));
+                    mat.SetTexture("_Canopy",Load<Texture2D>(MapDir+"Conifer canopy.png"));
+                    mat.SetTexture("_FlowerMeadow",Load<Texture2D>(MapDir+"Flowering sward.png"));
+                    mat.SetFloat("_MeadowMetres",4.8f);mat.SetFloat("_RockMetres",15f);
                     EditorUtility.SetDirty(mat);
                     importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),s.name),mat);
                     continue;
                 }
                 var color=new Color(s.r,s.g,s.b).gamma;color.a=s.a;
+                if(model==MapModel && (s.name.StartsWith("Pavilion ",StringComparison.Ordinal) || s.name=="Saddle plant tissue")){
+                    mat.shader=Load<Shader>(MapDir+"Saddle close scenery.shader");
+                    mat.SetColor("_BaseColor",color);
+                    mat.SetFloat("_Cull",(int)(s.name=="Saddle plant tissue"?CullMode.Off:CullMode.Back));
+                    bool stone=s.name=="Pavilion folded schist" || s.name=="Pavilion fractured face"
+                        || s.name=="Pavilion weathered mica" || s.name=="Pavilion milky quartz";
+                    bool soil=s.name=="Pavilion humus" || s.name=="Pavilion gravel loam";
+                    bool dressedStone=s.name=="Pavilion gorge limestone";
+                    if(dressedStone)mat.EnableKeyword("_SADDLE_MASONRY");else mat.DisableKeyword("_SADDLE_MASONRY");
+                    if(stone || soil || dressedStone){
+                        mat.SetTexture("_Detail",Load<Texture2D>(MapDir+(soil?"Meadow grain.png":"Inclined schist face.png")));
+                        mat.SetFloat("_GrainScale",soil?.91f:.31f);
+                        mat.EnableKeyword("_SADDLE_MINERAL");
+                    }else mat.DisableKeyword("_SADDLE_MINERAL");
+                    if(s.name=="Saddle plant tissue")mat.EnableKeyword("_SADDLE_FOLIAGE");
+                    else mat.DisableKeyword("_SADDLE_FOLIAGE");
+                    EditorUtility.SetDirty(mat);
+                    importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),s.name),mat);
+                    continue;
+                }
                 mat.SetColor("_BaseColor",color);mat.SetFloat("_Metallic",s.metal);
                 mat.SetFloat("_Smoothness",s.gloss);mat.SetFloat("_Cull",(int)CullMode.Off);
                 if(model==MapModel && s.name=="Bark"){
                     mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Weathered bridge timber.jpg"));
                     mat.SetColor("_BaseColor",Color.white);mat.SetFloat("_Metallic",0);mat.SetFloat("_Smoothness",.18f);
                 }
-                if(s.name=="Cedar boughs" || s.name=="Birch canopy"){
-                    var tree=Load<Texture2D>(MapDir+(s.name=="Cedar boughs"?"Japanese cedar.png":"Mountain birch.png"));
+                if(model==MapModel && (s.name=="Cascade water" || s.name=="Fall spray")){
+                    mat.shader=Load<Shader>(MapDir+(s.name=="Fall spray"?"Cascade spray.shader":"Mountain cascade.shader"));
+                    mat.renderQueue=(int)RenderQueue.Transparent-(s.name=="Fall spray"?77:80);
+                    EditorUtility.SetDirty(mat);
+                    importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),s.name),mat);
+                    continue;
+                }
+                if(s.name=="Cedar boughs" || s.name=="Birch canopy" || s.name=="Wild cherry sprays" || s.name=="Cherry blossom clusters" || s.name=="Alpine wildflowers"){
+                    mat.shader=Load<Shader>(MapDir+"Mountain foliage.shader");
+                    string texture=s.name switch {
+                        "Cedar boughs"=>"Japanese cedar.png", "Birch canopy"=>"Mountain birch.png",
+                        "Wild cherry sprays"=>"Wild cherry spray.png", "Cherry blossom clusters"=>"Cherry blossom clusters.png",
+                        _=>"Alpine wildflowers.png"
+                    };
+                    var tree=Load<Texture2D>(MapDir+texture);
                     mat.SetTexture("_BaseMap",tree);mat.SetFloat("_AlphaClip",1);mat.SetFloat("_Cutoff",.34f);
+                    mat.SetFloat("_PetalLight",s.name=="Cedar boughs" || s.name=="Birch canopy"?0:.72f);
                     mat.EnableKeyword("_ALPHATEST_ON");mat.SetOverrideTag("RenderType","TransparentCutout");
                     mat.renderQueue=(int)RenderQueue.AlphaTest;
-                    mat.EnableKeyword("_EMISSION");mat.SetTexture("_EmissionMap",tree);mat.SetColor("_EmissionColor",new Color(.21f,.22f,.19f));
                 }
                 if(s.a<1)Transparent(mat);
                 if(s.emission>0){mat.EnableKeyword("_EMISSION");mat.SetColor("_EmissionColor",color*s.emission);}
@@ -110,6 +150,11 @@ namespace Apex.Editor {
                 importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),s.name),mat);
             }
             importer.SaveAndReimport();
+        }
+        [MenuItem("Apex/Art/Refresh ridge scenery materials")]
+        public static void RefreshRidgeMaterials(){
+            ImportModel(MapModel,"毕设资料/04-赛道设计/山脊美术/surfaces.json",false);
+            AssetDatabase.SaveAssets();
         }
         [MenuItem("Apex/Art/Import Zhuzhou 155 model")]
         public static void ImportZhuzhou155(){
@@ -198,17 +243,19 @@ namespace Apex.Editor {
         }
 
         static Material Asphalt(){
-            var tex=(TextureImporter)AssetImporter.GetAtPath(MapDir+"AggregateNormal.png");
-            if(tex.textureType!=TextureImporterType.NormalMap){tex.textureType=TextureImporterType.NormalMap;tex.SaveAndReimport();}
-            var mat=MaterialAsset(MapDir+"Materials/Ridge aggregate.mat","Universal Render Pipeline/Lit");
-            mat.SetColor("_BaseColor",Color.white);mat.SetTexture("_BaseMap",Load<Texture2D>(MapDir+"Aggregate.png"));
-            mat.SetTexture("_BumpMap",Load<Texture2D>(MapDir+"AggregateNormal.png"));mat.EnableKeyword("_NORMALMAP");
+            var mat=MaterialAsset(MapDir+"Materials/Ridge aggregate.mat","Apex/Ridge Circuit Asphalt");
             RidgeRoadWear.Configure(mat);return mat;
         }
         public static void DressRidge(Circuit course){
             if(!Load<GameObject>(MapModel))return;
             var scene=course.gameObject.scene;
             if(SceneManager.GetActiveScene()!=scene)throw new InvalidOperationException("Make Ridge active before dressing.");
+            if(!course.TryGetComponent<RidgeAirspace>(out var air))air=course.gameObject.AddComponent<RidgeAirspace>();
+            air.cloudMaterial=Load<Material>(MapDir+"Materials/Valley cloud banks.mat");
+            air.shelfMaterial=Load<Material>(MapDir+"Materials/Road height cloud.mat");
+            air.birdMaterial=Load<Material>(MapDir+"Materials/Soaring birds.mat");
+            air.fixtureMetal=Load<Material>(MapDir+"Materials/Galvanized.mat");
+            air.fixtureLens=Load<Material>(MapDir+"Materials/Amber opal.mat");
             ImportModel(MapModel,"毕设资料/04-赛道设计/山脊美术/surfaces.json",false);
             var old=course.transform.Find("山谷围场");
             if(old)Object.DestroyImmediate(old.gameObject);
@@ -223,16 +270,20 @@ namespace Apex.Editor {
             else EditorUtility.CopySerialized(src,surf);
             surf.name="Ridge surface UV";surf.uv=src.vertices.Select(v=>new Vector2(v.x*.64f,v.z*.64f)).ToArray();
             surf.RecalculateTangents();RidgeRoadWear.Bake(surf);
+            RidgeRoadWear.RefreshShoulder();
             road.GetComponent<MeshFilter>().sharedMesh=surf;
+            RidgeRoadWear.InstallKerbs(course);
             var renderer=road.GetComponent<MeshRenderer>();var mats=renderer.sharedMaterials;mats[0]=Asphalt();renderer.sharedMaterials=mats;
-            var runoff=scene.GetRootGameObjects().Single(g=>g.name=="Runoff").GetComponent<Renderer>();
-            runoff.sharedMaterial=Load<Material>(MapDir+"Materials/Meadow.mat");
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Linear;
-            RenderSettings.fogStartDistance=105;RenderSettings.fogEndDistance=1220;
+            RenderSettings.fogStartDistance=155;RenderSettings.fogEndDistance=2280;
+            foreach(var root in scene.GetRootGameObjects())
+                foreach(var camera in root.GetComponentsInChildren<Camera>())camera.farClipPlane=2600;
             RenderSettings.fogColor=new Color(.65f,.73f,.80f);
             var sky=MaterialAsset(MapDir+"Materials/Mountain daylight.mat","Apex/Valley Sky");
             sky.shader=Load<Shader>(MapDir+"Valley sky.shader");
-            sky.SetTexture("_Panorama",Load<Texture2D>(MapDir+"Valley afternoon.png"));
+            sky.SetTexture("_Panorama",Load<Texture2D>(MapDir+"Dawn cloud ceiling.png"));
+            sky.SetTexture("_NightPanorama",Load<Texture2D>(MapDir+"Alpine night sky.png"));
+            sky.SetTexture("_SunrisePanorama",Load<Texture2D>(MapDir+"Firelit cloud ceiling.png"));
             sky.SetFloat("_Rotation",-118);sky.SetFloat("_Exposure",1);
             RenderSettings.skybox=sky;EditorUtility.SetDirty(sky);
             var sun=scene.GetRootGameObjects().SelectMany(go=>go.GetComponentsInChildren<Light>()).First(l=>l.type==LightType.Directional);

@@ -199,6 +199,156 @@
       "metal": 0.08,
       "gloss": 0.24,
       "emission": 0
+    },
+    {
+      "name": "Wild cherry sprays",
+      "r": 1.0,
+      "g": 0.94,
+      "b": 0.94,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Alpine wildflowers",
+      "r": 1.0,
+      "g": 1.0,
+      "b": 1.0,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Cascade water",
+      "r": 0.45,
+      "g": 0.64,
+      "b": 0.71,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Cherry blossom clusters",
+      "r": 1.0,
+      "g": 0.87,
+      "b": 0.89,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Fall spray",
+      "r": 0.4,
+      "g": 0.58,
+      "b": 0.65,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Amber opal",
+      "r": 0.95,
+      "g": 0.49,
+      "b": 0.14,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 3
+    },
+    {
+      "name": "Pavilion gorge limestone",
+      "r": 0.55,
+      "g": 0.5,
+      "b": 0.43,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Embedded schist",
+      "r": 0.155,
+      "g": 0.205,
+      "b": 0.098,
+      "a": 1,
+      "metal": 0.08,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Pavilion folded schist",
+      "r": 0.28,
+      "g": 0.29,
+      "b": 0.28,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Pavilion fractured face",
+      "r": 0.16,
+      "g": 0.19,
+      "b": 0.2,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Pavilion weathered mica",
+      "r": 0.32,
+      "g": 0.24,
+      "b": 0.16,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Pavilion milky quartz",
+      "r": 0.54,
+      "g": 0.54,
+      "b": 0.49,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Pavilion humus",
+      "r": 0.16,
+      "g": 0.12,
+      "b": 0.08,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Pavilion gravel loam",
+      "r": 0.23,
+      "g": 0.2,
+      "b": 0.16,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
+    },
+    {
+      "name": "Saddle plant tissue",
+      "r": 1.0,
+      "g": 1.0,
+      "b": 1.0,
+      "a": 1,
+      "metal": 0,
+      "gloss": 0.24,
+      "emission": 0
     }
   ]
 }

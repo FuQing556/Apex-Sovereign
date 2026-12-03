@@ -194,6 +194,7 @@ public class RaceSession:MonoBehaviour {
     public TyreMarkField tyreMarkPrefab;
     AudioSource signals,wind;
     int shownSecond;
+    int audibleLap;
     public enum Phase {Loading,Lobby,Countdown,Driving,Results}
     public Phase State {get;private set;}
     public RaceCar Car {get;private set;}
@@ -201,6 +202,7 @@ public class RaceSession:MonoBehaviour {
     Transform cameraSubject;
     Vector3 lastSubjectPosition;
     RaceHeadlights headlamps;
+    RidgeDawn ridgeDawn;
     RouteNotes notes;
     float countdown,elapsed,lapStart,best,last; bool invalid,practice;
     Vector3 previous;
@@ -265,7 +267,11 @@ public class RaceSession:MonoBehaviour {
             Car=null;ghost=null;workshop=false;State=Phase.Lobby;ShowCar();Online.GarageReady();yield break;
         }
         circuit=FindAnyObjectByType<Circuit>(); chase=Camera.main;
-        headlamps=circuit.GetComponent<MarinaFloodlights>()?chase.gameObject.AddComponent<RaceHeadlights>():null;
+        audibleLap=1;
+        if(dest=="Ridge" && chase && sounds)circuit.gameObject.AddComponent<RidgeAmbience>().Bind(chase.transform,sounds);
+        ridgeDawn=dest=="Ridge" && chase?chase.gameObject.AddComponent<RidgeDawn>():null;
+        if(ridgeDawn)ridgeDawn.Bind(circuit);
+        headlamps=chase && (ridgeDawn || circuit.GetComponent<MarinaFloodlights>())?chase.gameObject.AddComponent<RaceHeadlights>():null;
         speedEffect=0;
         if(chase)baseFov=chase.fieldOfView;
         if(chase && motionBlurProfile){speedBlur=chase.gameObject.AddComponent<SpeedMotionBlur>();speedBlur.Bind(chase,motionBlurProfile);}
@@ -328,8 +334,14 @@ public class RaceSession:MonoBehaviour {
     public void ShowNetworkFrame(float raceTime,bool finished){
         if(!Online.IsGuest || Grid==null)return;
         elapsed=raceTime;
-        if(finished){State=Phase.Results;Grid.Stop();panel.GridFinish(Grid,Online.InRoom);return;}
-        if(State!=Phase.Driving){State=Phase.Driving;Grid.Green();panel.ClearSignal();}
+        if(finished){
+            if(State!=Phase.Results && signals)PlaySignal(sounds.finish);
+            State=Phase.Results;Grid.Stop();panel.GridFinish(Grid,Online.InRoom);return;
+        }
+        if(State!=Phase.Driving){
+            if(State==Phase.Countdown && shownSecond!=0 && signals)PlaySignal(sounds.go);
+            State=Phase.Driving;Grid.Green();panel.ClearSignal();
+        }
         if(elapsed>=nextHud){nextHud=elapsed+hudInterval;UpdateHud();}
     }
     void ShowCar(){
@@ -428,6 +440,11 @@ public class RaceSession:MonoBehaviour {
         nextHud=elapsed+hudInterval;UpdateHud();
     }
     void UpdateHud(){
+        int currentLap=Grid!=null?Grid.Lap(Grid.Player):lap;
+        if(State==Phase.Driving && currentLap>audibleLap){
+            audibleLap=currentLap;
+            if(signals)PlaySignal(sounds.lapChime);
+        }
         if(notes!=null && State==Phase.Driving){
             if(Grid!=null && Grid.Player.Finished)panel.QuietCoach();
             else{
@@ -521,7 +538,8 @@ public class RaceSession:MonoBehaviour {
             chase.transform.rotation=Grid!=null && Grid.Player.Finished && !snap?
                 Quaternion.Slerp(chase.transform.rotation,rot,1-Mathf.Exp(-spec.cameraResponse*Time.deltaTime)):rot;
         }
-        if(headlamps)headlamps.Aim(subject);
+        if(ridgeDawn)ridgeDawn.Sample(State==Phase.Countdown?0:elapsed);
+        if(headlamps)headlamps.Aim(subject,ridgeDawn?ridgeDawn.LampStrength:1);
     }
 }
 }

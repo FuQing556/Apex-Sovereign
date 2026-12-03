@@ -62,8 +62,10 @@ public static class RoadCourseBuilder {
         for(int col=0;col<16;col++)for(int row=0;row<2;row++)
             Mark(gate,"Finish tile",P(-width+(col+.5f)*width/8,.025f,row*.55f),P(width/8,.035f,.55f),Art((col+row)%2==0?"Porcelain":"Graphite"));
         float floor=path.Min(p=>p.y)-.9f;course.resetHeight=floor-3;
-        var ground=GameObject.CreatePrimitive(PrimitiveType.Cube);ground.name="Runoff";ground.transform.position=P(0,floor-.5f,0);ground.transform.localScale=P(900,1,900);
-        ground.GetComponent<Renderer>().sharedMaterial=Art("Graphite");
+        if(id!="Ridge"){
+            var ground=GameObject.CreatePrimitive(PrimitiveType.Cube);ground.name="Runoff";ground.transform.position=P(0,floor-.5f,0);ground.transform.localScale=P(900,1,900);
+            ground.GetComponent<Renderer>().sharedMaterial=Art("Graphite");
+        }
         RoadsideBuilder.Build(course,id,Enumerable.Range(0,n).Select(i=>vertices[4*i]).ToArray(),
             Enumerable.Range(0,n).Select(i=>vertices[4*i+3]).ToArray(),floor);
         if(id=="Ridge")VehicleArtBuilder.DressRidge(course);
